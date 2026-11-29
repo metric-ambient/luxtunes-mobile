@@ -15,7 +15,7 @@ enum class SongAction(val label: String) {
     SHUFFLE("Shuffle"),       // the list, shuffled
 }
 
-/** What a tap on a playlist, album, genre, composer, podcast or book does. */
+/** What a tap on a playlist, album, genre, composer, podcast, or book does. */
 enum class GroupAction(val label: String) {
     VIEW("View"),
     PLAY("Play"),
@@ -116,13 +116,13 @@ data class AppSettings(
     val resumeAfterCall: Boolean = true,
     val pauseOnFocusLoss: Boolean = true,
     val ignoreOtherApps: Boolean = false,
-    // Playback → headset buttons, wired and Bluetooth
+    // Playback → headset buttons, wired, and Bluetooth
     val obeyHeadset: Boolean = true,
     val highPriority: Boolean = false,
     val playOnWired: Boolean = false,
     val playOnBluetooth: Boolean = false,
     val blockReceiverPlay: Boolean = false,
-    // Playback, Appearance and Tabs & Browsing (once Operation)
+    // Playback, Appearance, and Tabs & Browsing (once Operation)
     val noAlbumArt: Boolean = false,
     // Tabs
     val hideSearch: Boolean = false,

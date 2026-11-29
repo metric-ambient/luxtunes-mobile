@@ -19,7 +19,7 @@ class RadioTest {
         ) + extra)!!
     }
 
-    // 30 heavy bands of 10 songs (metalcore and its neighbours), 50 country and 50 jazz songs.
+    // 30 heavy bands of 10 songs (metalcore and its neighbors), 50 country and 50 jazz songs.
     private val heavyGenres = listOf("Metalcore", "Deathcore", "Post-hardcore", "Metalcore, Post-hardcore", "Melodic death metal")
     private val heavy = (0 until 300).map { song("Band ${it / 10}", heavyGenres[(it / 10) % heavyGenres.size]) }
     private val country = (0 until 50).map { song("Cowboy ${it / 5}", "Country") }

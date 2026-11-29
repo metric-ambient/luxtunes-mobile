@@ -92,7 +92,8 @@ object Updater {
             for (i in 0 until assets.length()) {
                 val asset = assets.getJSONObject(i)
                 val name = asset.optString("name")
-                // LuxTunes-Mobile-v0.2.0-17.apk: 17 is the build number.
+                // LuxTunes-Mobile-v0.2.0-17.apk: 17 is the build number. The same file is
+                // also there as LuxTunes-Mobile.apk (for the website); it has no number, so it's skipped.
                 val build = Regex("-(\\d+)\\.apk$").find(name)?.groupValues?.get(1)?.toIntOrNull() ?: continue
                 return@withContext Release(
                     tag = json.optString("tag_name"),

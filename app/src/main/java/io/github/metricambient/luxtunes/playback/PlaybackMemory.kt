@@ -4,7 +4,7 @@ import android.content.Context
 import androidx.media3.common.Player
 
 /**
- * Where playback was: the Now Playing list, the song in it and how far in, plus
+ * Where playback was: the Now Playing list, the song in it, and how far in, plus
  * shuffle and repeat. Saved by the player service as things change, read back
  * when the app starts with nothing loaded.
  */

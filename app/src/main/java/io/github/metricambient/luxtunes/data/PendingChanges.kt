@@ -51,7 +51,7 @@ data class PendingEntry(
 }
 
 object ChangesJson {
-    const val VERSION = 1           // plays, skips and ratings only (LuxTunes before 0.6.0)
+    const val VERSION = 1           // plays, skips, and ratings only (LuxTunes before 0.6.0)
     const val VERSION_2 = 2         // plus playlists (library.db format_version 2)
 
     /** UTC "YYYY-MM-DDTHH:MM:SSZ", the format LuxTunes uses. */

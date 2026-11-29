@@ -47,7 +47,7 @@ class GenreCatalogue(json: String) {
     private val indexOfId: Map<String, Int>
     private val byKey = HashMap<String, List<Int>>()
     private val storeNames: Set<String>
-    private val neighbours: Array<IntArray>
+    private val neighbors: Array<IntArray>
     private val weights: Array<DoubleArray>
     private val walks = object : LinkedHashMap<Int, Map<Int, Double>>(64, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Int, Map<Int, Double>>?): Boolean = size > 512
@@ -94,7 +94,7 @@ class GenreCatalogue(json: String) {
             linked[a][b] = weight
             linked[b][a] = weight
         }
-        neighbours = Array(ids.size) { linked[it].keys.toIntArray() }
+        neighbors = Array(ids.size) { linked[it].keys.toIntArray() }
         weights = Array(ids.size) { linked[it].values.toDoubleArray() }
     }
 
@@ -151,7 +151,7 @@ class GenreCatalogue(json: String) {
 
     /**
      * A random walk from `start`: each step every genre keeps 30% of its weight as visits
-     * and sends the rest to its neighbours, by link weight. A genre's score is its visits
+     * and sends the rest to its neighbors, by link weight. A genre's score is its visits
      * over the square root of its number of links (so hubs like Rock don't relate
      * everything), divided by the best score.
      */
@@ -165,7 +165,7 @@ class GenreCatalogue(json: String) {
                 val mass = here[g]
                 if (mass == 0.0) continue
                 visits[g] += RETURN * mass
-                val near = neighbours[g]
+                val near = neighbors[g]
                 if (near.isEmpty()) continue
                 val w = weights[g]
                 val sum = w.sum()
@@ -175,8 +175,8 @@ class GenreCatalogue(json: String) {
         }
         val scores = HashMap<Int, Double>()
         for (g in 0 until n) {
-            if (g == start || visits[g] == 0.0 || neighbours[g].isEmpty()) continue
-            scores[g] = visits[g] / neighbours[g].size.toDouble().pow(HUB_DISCOUNT)
+            if (g == start || visits[g] == 0.0 || neighbors[g].isEmpty()) continue
+            scores[g] = visits[g] / neighbors[g].size.toDouble().pow(HUB_DISCOUNT)
         }
         val top = scores.values.maxOrNull()?.takeIf { it > 0 } ?: 1.0
         val result = scores.mapValues { it.value / top }
@@ -195,7 +195,7 @@ class GenreCatalogue(json: String) {
         private const val STEPS = 30
         private const val HUB_DISCOUNT = 0.5
 
-        /** The form names are matched in: case, accents, spaces and punctuation don't count; "&" is "and". */
+        /** The form names are matched in: case, accents, spaces, and punctuation don't count; "&" is "and". */
         fun key(text: String): String {
             val plain = Normalizer.normalize(text.lowercase(), Normalizer.Form.NFKD).replace(MARKS, "")
             return plain.replace("&", " and ").replace(NOT_ALNUM, "")

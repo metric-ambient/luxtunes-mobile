@@ -108,8 +108,8 @@ fun sortSongs(songs: List<Track>, sort: SongSort, reverse: Boolean = false): Lis
 
 private fun sortSongsOnly(songs: List<Track>, sort: SongSort): List<Track> = when (sort) {
     SongSort.NAME -> songs                       // already in name order
-    SongSort.ARTIST -> songs.sortedWith(compareBy({ sortText(it.sortArtist) }, { it.albumKey }, { it.discNumber }, { it.trackNumber }))
-    SongSort.ALBUM -> songs.sortedWith(compareBy({ sortText(it.sortAlbum) }, { it.discNumber }, { it.trackNumber }))
+    SongSort.ARTIST -> songs.sortedByText({ it.sortArtist }, compareBy({ it.albumKey }, { it.discNumber }, { it.trackNumber }))
+    SongSort.ALBUM -> songs.sortedByText({ it.sortAlbum }, compareBy({ it.discNumber }, { it.trackNumber }))
     SongSort.RATING -> songs.sortedByDescending { it.rating }
     SongSort.PLAYS -> songs.sortedByDescending { it.playCount }
     SongSort.RECENT -> songs.sortedByDescending { it.playDate ?: "" }
@@ -125,10 +125,20 @@ fun sortAlbums(albums: List<Album>, sort: GroupSort, reverse: Boolean = false): 
 
 private fun sortAlbumsOnly(albums: List<Album>, sort: GroupSort): List<Album> = when (sort) {
     GroupSort.NAME -> albums
-    GroupSort.ARTIST -> albums.sortedWith(compareBy({ sortText(it.artist) }, { it.year }))
-    GroupSort.YEAR -> albums.sortedWith(compareBy({ if (it.year == 0) Int.MAX_VALUE else it.year }, { sortText(it.name) }))
+    GroupSort.ARTIST -> albums.sortedByText({ it.artist }, compareBy { it.year })
+    GroupSort.YEAR -> albums.map { it to sortText(it.name) }
+        .sortedWith(compareBy({ if (it.first.year == 0) Int.MAX_VALUE else it.first.year }, { it.second })).map { it.first }
     GroupSort.SONGS -> albums.sortedByDescending { it.tracks.size }
 }
+
+/**
+ * Sorted by a text's sort form (sortText), then `then`. Each sort form is worked out once
+ * per item, not again at every comparison (a long list makes hundreds of thousands).
+ */
+private fun <T> List<T>.sortedByText(text: (T) -> String, then: Comparator<T>): List<T> =
+    map { it to sortText(text(it)) }
+        .sortedWith(Comparator { a, b -> a.second.compareTo(b.second).takeIf { it != 0 } ?: then.compare(a.first, b.first) })
+        .map { it.first }
 
 // ---- What the fast-scroll bubble shows, by sort order --------------------------------------
 
@@ -222,7 +232,7 @@ fun HomeScreen(nav: NavHostController) {
 
     Column(Modifier.fillMaxSize()) {
         if (selecting) {
-            val all = allKeys()
+            val all = remember(tabName, library) { allKeys() }     // not rebuilt at every tick
             SelectBar(
                 count = selected.size,
                 allTicked = all.isNotEmpty() && selected.containsAll(all),
@@ -414,7 +424,7 @@ private fun Tick(on: Boolean) {
 
 // ---- The tabs -------------------------------------------------------------------------------
 
-/** Artists, album artists, genres or composers: one row per name; a tap opens (or plays) it. */
+/** Artists, album artists, genres, or composers: one row per name; a tap opens (or plays) it. */
 @Composable
 private fun GroupTab(
     nav: NavHostController, groups: List<Artist>, kind: String, icon: ImageVector, showIcon: Boolean,
@@ -423,7 +433,8 @@ private fun GroupTab(
     longPress: ((String) -> Unit)? = null,
 ) {
     val app = app()
-    val list = sortArtists(groups.filter { matches(query, it.name) }, sort, reverse)
+    // Kept between redraws (ticking a row, a new song playing): only redone when these change.
+    val list = remember(groups, query, sort, reverse) { sortArtists(groups.filter { matches(query, it.name) }, sort, reverse) }
     if (groups.isEmpty()) {
         Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
             Text("Nothing here yet.", color = Lux.dim)
@@ -519,7 +530,10 @@ private fun SongsTab(
 ) {
     val app = app()
     val playerState by app.player.state.collectAsState()
-    val songs = sortSongs(library.tracks.filter { matchesSong(query, it) }, settings.songSort, settings.songSortReverse)
+    // Kept between redraws (ticking a row, a new song playing): only redone when these change.
+    val songs = remember(library.tracks, query, settings.songSort, settings.songSortReverse) {
+        sortSongs(library.tracks.filter { matchesSong(query, it) }, settings.songSort, settings.songSortReverse)
+    }
     val listState = rememberLazyListState()
     FastScroll(listState, songs.size, { i -> songs.getOrNull(i)?.let { songLabel(it, settings.songSort) } }) {
     LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = LocalMiniSpace.current)) {
@@ -659,12 +673,16 @@ private fun AlbumsTab(
     val columns = if (landscape) settings.gridLandscape.coerceIn(1, 6) else settings.gridPortrait.coerceIn(1, 4)
     // Quick filters along the top: every album, the newest added, or compilations.
     var filter by rememberSaveable { mutableStateOf("All") }
-    val all = library.albums.filter { matches(query, it.name, it.artist) }
-    val albums = when (filter) {
-        // The 60 albums with the most recently added songs, newest first.
-        "Recently Added" -> all.sortedByDescending { a -> a.tracks.maxOfOrNull { it.raw["date_added"]?.toString().orEmpty() }.orEmpty() }.take(60)
-        "Compilations" -> sortAlbums(all.filter { a -> a.tracks.any { it.compilation } }, settings.albumSort, settings.albumSortReverse)
-        else -> sortAlbums(all, settings.albumSort, settings.albumSortReverse)
+    // Kept between redraws (ticking an album, a new song playing): only redone when these change.
+    val all = remember(library.albums, query) { library.albums.filter { matches(query, it.name, it.artist) } }
+    val albums = remember(all, filter, settings.albumSort, settings.albumSortReverse) {
+        when (filter) {
+            // The 60 albums with the most recently added songs, newest first.
+            "Recently Added" -> all.map { a -> a to a.tracks.maxOfOrNull { it.raw["date_added"]?.toString().orEmpty() }.orEmpty() }
+                .sortedByDescending { it.second }.take(60).map { it.first }
+            "Compilations" -> sortAlbums(all.filter { a -> a.tracks.any { it.compilation } }, settings.albumSort, settings.albumSortReverse)
+            else -> sortAlbums(all, settings.albumSort, settings.albumSortReverse)
+        }
     }
     val gridState = rememberLazyGridState()
     Column(Modifier.fillMaxSize()) {

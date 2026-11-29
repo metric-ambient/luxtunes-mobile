@@ -9,7 +9,7 @@ import kotlin.math.ln1p
 import kotlin.math.pow
 
 /**
- * A radio: an endless mix of songs related to a song, an album or an artist, worked out
+ * A radio: an endless mix of songs related to a song, an album, or an artist, worked out
  * on the phone from the library (as LuxTunes does on the computer, core/radio.py).
  * `genres` are catalogue indexes in memory; they're saved as catalogue ids.
  */
@@ -77,7 +77,7 @@ object RadioMix {
         val found = when (kind) {
             "album" -> music.filter { it.albumKey == seed.albumKey }
             "artist" -> {
-                // Everyone the song is by: Artist, Album Artist and each of its Artists
+                // Everyone the song is by: Artist, Album Artist, and each of its Artists
                 // (a song by "Lümen; Grayfield" starts from both).
                 val wanted = whoOf(seed)
                 if (wanted.isEmpty()) emptyList() else music.filter { t -> whoOf(t).any { it in wanted } }
@@ -170,12 +170,12 @@ object RadioMix {
             var artist = if (Shuffle.artistKey(t) in seedArtists || whoOf(t).any { it in seedArtists }) 1.0 else 0.0
             val shared = together[t.id] ?: 0.0
             if (radio.kind == "artist" && t.id in seedIds) artist = 1.0
-            // Not related at all (no genre link, artist or playlist): not on this radio.
+            // Not related at all (no genre link, artist, or playlist): not on this radio.
             if (genre < 0.01 && artist == 0.0 && (shared <= 0 || radio.discover)) continue
             val plays = ln1p(t.playCount.toDouble()) / playsScale
             val rating = if (t.ratingComputed) 0.0 else t.rating / 100.0
             val year = if (seedYear != null && t.year > 0) exp(-abs(t.year - seedYear) / 10.0) else 0.0
-            // Your listening counts only as far as the song is related at all, so a favourite
+            // Your listening counts only as far as the song is related at all, so a favorite
             // from another genre doesn't land on every radio.
             val related = maxOf(genre, artist, if (near.isEmpty()) 0.25 else 0.0)
             val personal = w.playlist * shared + w.plays * plays + w.unheard * (1 - plays) +

@@ -43,7 +43,7 @@ object AddFolder {
     }
 }
 
-/** The folder picker, then the progress and what happened. Placed once, at the root. */
+/** The folder picker, then the progress, and what happened. Placed once, at the root. */
 @Composable
 fun AddFolderHost() {
     val repo = app().repository

@@ -107,7 +107,7 @@ object Routes {
     fun album(key: String) = "album/${Uri.encode(key)}"
     /** An album artist's page. */
     fun artist(name: String) = group("artist", name)
-    /** kind: artist (album artist), trackartist, genre, composer or tvshow. */
+    /** kind: artist (album artist), trackartist, genre, composer, or tvshow. */
     fun group(kind: String, name: String) = "group/$kind/${Uri.encode(name)}"
     const val VIDEO = "video"
     fun playlist(id: String) = "playlist/${Uri.encode(id)}"
@@ -333,7 +333,7 @@ private fun PermissionScreen(onRecheck: () -> Unit) {
         Text(
             "To play the music LuxTunes syncs to this phone, the app needs to read the " +
                 "LuxTunes folder, and write one file there (changes.json) so your plays, " +
-                "skips and ratings reach LuxTunes at the next sync.\n\n" +
+                "skips, and ratings reach LuxTunes at the next sync.\n\n" +
                 "On the next screen, turn on “Allow access to manage all files” for LuxTunes, " +
                 "then come back.",
             color = Lux.dim, textAlign = TextAlign.Center,

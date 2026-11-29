@@ -73,7 +73,7 @@ object CarLibrary {
         else -> songs(id, songsOf(id, library, radio))
     }
 
-    /** The songs of a list that plays: a playlist, an album, the Radio Mix or a search. */
+    /** The songs of a list that plays: a playlist, an album, the Radio Mix, or a search. */
     fun songsOf(list: String, library: LibraryState, radio: Radio?): List<Track> = when {
         list == "radio" -> radio?.trackIds.orEmpty().mapNotNull { library.byId[it] }
         list.startsWith("playlist:") ->

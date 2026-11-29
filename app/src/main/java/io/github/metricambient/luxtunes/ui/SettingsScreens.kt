@@ -257,7 +257,7 @@ internal sealed interface UpdateStep {
 object UpdateCheck {
     internal val state = mutableStateOf<UpdateStep>(UpdateStep.Idle)
 
-    /** Ask first (it goes online), then check, download and install. */
+    /** Ask first (it goes online), then check, download, and install. */
     fun start() {
         if (state.value == UpdateStep.Idle) state.value = UpdateStep.Ask
     }
@@ -387,7 +387,7 @@ fun UpdateDialogs() {
     }
 }
 
-/** A setting with a title, a line about it and an on/off switch. */
+/** A setting with a title, a line about it, and an on/off switch. */
 @Composable
 internal fun ToggleRow(title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(
@@ -564,7 +564,7 @@ fun AboutScreen(nav: NavHostController) {
             Text("Signed by ${BuildConfigInfo.signer(context)}", color = Lux.dim, fontSize = 13.sp)
             Spacer(Modifier.height(12.dp))
             Text(
-                "Plays the music LuxTunes syncs to this phone, and sends plays, skips and ratings " +
+                "Plays the music LuxTunes syncs to this phone, and sends plays, skips, and ratings " +
                     "back at the next sync.\n\n" +
                     "Written entirely by an AI, Claude Opus 5.5 (\"vibe-coded\"). For copyright purposes, " +
                     "metric-ambient is the author.\n\n" +
@@ -580,7 +580,7 @@ fun AboutScreen(nav: NavHostController) {
         Heading("Privacy")
         Text(
             "LuxTunes Mobile collects nothing about you. It has no accounts, no ads, no " +
-                "analytics and no tracking. Your music, ratings, plays and playlists stay on this " +
+                "analytics, and no tracking. Your music, ratings, plays, and playlists stay on this " +
                 "phone and go only to your own computer, over the USB cable, when you sync.\n\n" +
                 "The app goes online only when you choose Check for Updates (and it asks first). " +
                 "It then asks github.com for the newest version, and downloads it if you say so. " +

@@ -66,14 +66,20 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavHostController
 import io.github.metricambient.luxtunes.BuildConfigInfo
+import io.github.metricambient.luxtunes.data.LibrarySearch
 import io.github.metricambient.luxtunes.data.artTrackOf
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 // ---- Search across the whole library -------------------------------------------------------
 
+// How long typing has to pause before Search looks (each key press starts it over).
+private const val SEARCH_PAUSE_MS = 120L
+
 /**
  * Search the whole library. It opens on All; the buttons along the top narrow it to
- * artists, albums, songs or playlists.
+ * artists, albums, songs, or playlists.
  */
 @Composable
 fun SearchScreen(nav: NavHostController) {
@@ -83,17 +89,18 @@ fun SearchScreen(nav: NavHostController) {
     var query by rememberSaveable { mutableStateOf("") }
     var scope by rememberSaveable { mutableStateOf("All") }
     val q = query.trim()
-    fun wants(kind: String) = q.isNotEmpty() && (scope == "All" || scope == kind)
-    // Album artists, then artists with songs of their own (also each name in a song's Artists).
-    val artists = if (!wants("Artists")) emptyList() else {
-        val albumArtists = library.artists.map { it to "artist" }
-        val own = albumArtists.map { it.first.name.lowercase() }.toSet()
-        (albumArtists + library.trackArtists.filter { it.name.lowercase() !in own }.map { it to "trackartist" })
-            .filter { matches(q, it.first.name) }.take(if (scope == "All") 20 else 200)
+    // Searching happens away from the screen, after a short pause in typing, so typing
+    // stays smooth; the last results stay up meanwhile (LibrarySearch).
+    var results by remember { mutableStateOf(LibrarySearch.NONE) }
+    var searched by remember { mutableStateOf("") }     // the words `results` are for
+    LaunchedEffect(q, scope, library) {
+        if (q.isEmpty()) { results = LibrarySearch.NONE; searched = ""; return@LaunchedEffect }
+        // Only wait while typing: not for the first search, a new button, or a library update.
+        if (searched.isNotEmpty() && searched != q) delay(SEARCH_PAUSE_MS)
+        results = withContext(Dispatchers.Default) { LibrarySearch.run(library, q, scope) }
+        searched = q
     }
-    val albums = if (!wants("Albums")) emptyList() else library.albums.filter { matches(q, it.name, it.artist) }.take(if (scope == "All") 30 else 300)
-    val songs = if (!wants("Songs")) emptyList() else library.tracks.filter { matchesSong(q, it) }.take(if (scope == "All") 100 else 500)
-    val playlists = if (!wants("Playlists")) emptyList() else library.playlists.filter { matches(q, it.name) }
+    val (artists, albums, songs, playlists) = results
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     Column(Modifier.fillMaxSize()) {
@@ -154,7 +161,7 @@ fun SearchScreen(nav: NavHostController) {
                     leading = { Icon(Icons.AutoMirrored.Filled.QueueMusic, null, tint = Lux.text, modifier = Modifier.size(40.dp)) },
                     menu = playlistMenu(p, nav))
             }
-            if (q.isNotEmpty() && artists.isEmpty() && albums.isEmpty() && songs.isEmpty() && playlists.isEmpty()) item {
+            if (q.isNotEmpty() && results.isEmpty && searched == q) item {
                 Text("Nothing found.", color = Lux.dim, modifier = Modifier.padding(16.dp))
             }
         }

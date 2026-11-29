@@ -48,7 +48,7 @@ fun suggestSplit(artist: String?, known: Set<String>): List<String> {
     return splitNames(parts.joinToString(";"))
 }
 
-/** Everyone a song is by (lower case): its Artist, Album Artist and each of its Artists. */
+/** Everyone a song is by (lower case): its Artist, Album Artist, and each of its Artists. */
 fun whoOf(t: Track): Set<String> {
     val found = HashSet<String>()
     for (k in listOf("artist", "album_artist")) t.raw[k]?.toString()?.trim()?.lowercase(Locale.ROOT)?.let { found += it }
@@ -140,7 +140,7 @@ fun suggestNames(typed: String, names: List<String>, leaveOut: Set<String> = emp
 
 private val WORD_BREAK = Regex("[\\s\\-/]+")
 
-// ---- Pills (Get Info's Genre, Featured Artist and Artists) ------------------------------------
+// ---- Pills (Get Info's Genre, Featured Artist, and Artists) ------------------------------------
 
 /**
  * Pills with more added: each once (ignoring case), in order. Genres split at "," and ";",

@@ -1,37 +1,36 @@
 # LuxTunes Mobile
 
+An Android music player for the music that [LuxTunes](https://github.com/metric-ambient/luxtunes)
+syncs to your phone. Plays, skips, ratings, playlists, and edits go back to LuxTunes at the
+next sync.
+
 > **Disclaimer**
 >
-> LuxTunes Mobile was written entirely by an AI, Claude Opus 5.5
-> ("vibe-coded"). For copyright purposes, **metric-ambient is the author** of this software.
+> LuxTunes was written entirely by Claude Opus 5.5.
+> For the purpose of copyright, **metric-ambient is the author** of this software.
 >
-> The code has not been reviewed line by line by a person. It plays your music, records
-> plays, skips and ratings, writes `changes.json` in the LuxTunes folder on your phone,
-> deletes song files there when you ask it to, and moves (or copies) songs into it when you
-> use Add Folder to Library. Bugs could lose or damage data: **keep backups of your music**.
+> The code has not been reviewed line by line by a person. It reads and writes your music
+> files and their tags, organizes folders, writes to iPods and phones, and talks to the
+> internet when you allow it. Bugs could lose or damage data: **keep backups of your music
+> and your devices** before using it.
 >
-> LuxTunes Mobile is provided **"as is", without warranty of any kind**, express or
-> implied, including fitness for a particular purpose. You run it at your own risk; the
-> author is not liable for any damage or data loss. See the [GPL-3.0 license](LICENSE),
-> sections 15 and 16.
-
-An Android music player for the music that [LuxTunes](https://github.com/metric-ambient/luxtunes)
-syncs to your phone. Plays, skips, ratings, playlists and edits go back to LuxTunes at the
-next sync.
+> LuxTunes is provided **"as is", without warranty of any kind**, express or implied,
+> including fitness for a particular purpose. You run it at your own risk; the author is not
+> liable for any damage or data loss. See the [GPL-3.0 license](LICENSE), sections 15 and 16.
 
 ## What it does
 
 - Plays what LuxTunes put in the `LuxTunes` folder on the phone (internal storage or SD
-  card), with LuxTunes' own song details, ratings, play counts, lyrics and playlists.
-- Browse by artist, album, song and playlist, with the tabs along the bottom (drag to
+  card), with LuxTunes' own song details, ratings, play counts, lyrics, and playlists.
+- Browse by artist, album, song, and playlist, with the tabs along the bottom (drag to
   reorder), a floating player with Play and a Shuffle switch for the screen you're on (remembered per screen), a full
   library search, an album grid with quick filters, long-press to tick several, a
   fast-scroll handle with letters, and sorting (also in reverse).
-- Now Playing with album art, star ratings and lyrics; timed lyrics (LuxTunes 0.8.5+)
+- Now Playing with album art, star ratings, and lyrics; timed lyrics (LuxTunes 0.8.5+)
   light up the line being sung. Hold Previous or Next to rewind or fast-forward. Works in
-  split screen and landscape. Lock-screen, notification and Bluetooth controls; the
+  split screen and landscape. Lock-screen, notification, and Bluetooth controls; the
   notification stays while paused.
-- Records plays, skips and ratings and hands them to LuxTunes at the next USB sync. A skip
+- Records plays, skips, and ratings and hands them to LuxTunes at the next USB sync. A skip
   is pressing Next between 2 and 20 seconds into a song, as in LuxTunes.
 - Shuffle works as in LuxTunes: albums heard lately come up early less often, songs heard
   in the last two days wait until last, and albums and artists are kept well apart. Also shuffle by albums or by artists.
@@ -41,34 +40,34 @@ next sync.
 - Featured artists shown with each song ("Song (ft. Ann, Bo)"), found by search, and
   listed under Featured On on their artist page. Compilations are listed under the
   compilation (or Various Artists), as in LuxTunes.
-- Radio Mix: start one from a song, album or artist (the Radio Mix button or a ⋮ menu) for an endless mix of related songs
+- Radio Mix: start one from a song, album, or artist (the Radio Mix button or a ⋮ menu) for an endless mix of related songs
   from your library, picked by genre closeness (from a built-in genre list), artist, your
-  playlists, plays, ratings and year. Like (♥) or turn down (⊘) songs, Refresh, Discover
-  (songs you rarely play), Save as Playlist. Worked out on the phone; nothing is sent or synced.
+  playlists, plays, ratings, and year. Like (♥) or turn down (⊘) songs, Refresh, Discover
+  (songs you rarely play), and Save as Playlist. Worked out on the phone; nothing is sent or synced.
 - Songs with several genres ("Metalcore, Post-hardcore") are listed under each genre, and
   songs by several artists (LuxTunes 0.9.2's Artists, "Lümen; Grayfield") under each artist.
-  Get Info edits Genre, Artists and Featured Artist as pills.
+  Get Info edits Genre, Artists, and Featured Artist as pills.
 - Search ignores case and accents ("lumen" finds Lümen) and matches every word typed.
-- Android Auto: Playlists, Artists, Albums and Radio Mix tabs on the car's screen, search and
+- Android Auto: Playlists, Artists, Albums, and Radio Mix tabs on the car's screen, search and
   "play …" by voice. (Android Auto lists apps not from the Play Store only after you turn on
   Unknown sources in its developer settings.)
 - Movies and TV shows play full screen.
 - Settings → Sound: LuxTunes' ten-band equalizer with the same presets (synced with the
-  computer) and a preset per song, album, artist or playlist (Set EQ…), crossfade or gapless, playback speed for music and for
-  audiobooks/podcasts, ReplayGain and mono. Settings → Playback: autoplay, what happens
-  during phone calls and when other apps play sound, headphones and Bluetooth.
+  computer) and a preset per song, album, artist, or playlist (Set EQ…), crossfade or gapless, playback speed for music and for
+  audiobooks/podcasts, ReplayGain, and mono. Settings → Playback: autoplay, what happens
+  during phone calls and when other apps play sound, and headphones and Bluetooth.
 - Sleep timer, from 15 minutes to 8 hours, fading out at the end.
 - Headphone and Bluetooth options: headset buttons, play on connect, and stopping a car
   from starting music by itself.
-- Dark, Material and Light themes with your own colors, or an accent color taken from the
+- Dark, Material, and Light themes with your own colors, or an accent color taken from the
   album art.
-- Tabs for artists, album artists, genres, composers, podcasts, audiobooks, movies and TV
+- Tabs for artists, album artists, genres, composers, podcasts, audiobooks, movies, and TV
   shows (choose them in Settings → Tabs & Browsing, drag to reorder), Edit mode to tick several, Get Info with
   editing of song details (sent to LuxTunes at the next sync), and deleting songs from the
   phone (LuxTunes puts them back at the next sync if they're still chosen there).
 - Add Folder to Library moves (or copies) songs already on the phone into the library;
   they go to LuxTunes at the next sync (LuxTunes 0.8.2 or newer).
-- Picks up where you left off: the play queue, the song and the position.
+- Picks up where you left off: the play queue, the song, and the position.
 - Goes online only when you ask it to (Check for Updates), and says so first.
   No Google services, so it also runs on de-Googled phones.
 
@@ -76,8 +75,8 @@ Needs Android 8 or newer.
 
 ## Privacy
 
-LuxTunes Mobile collects nothing about you: no accounts, ads, analytics or tracking.
-Your music, ratings, plays and playlists stay on the phone and go only to your own
+LuxTunes Mobile collects nothing about you: no accounts, ads, analytics, or tracking.
+Your music, ratings, plays, and playlists stay on the phone and go only to your own
 computer, over USB, when you sync. The app goes online only when you choose Check for
 Updates (it asks first); GitHub then sees your internet address, as any website would.
 
@@ -107,8 +106,8 @@ The folder format is described in the LuxTunes repo
 - `library.db` (written by LuxTunes) is read-only for the app. The app copies it into its
   own storage whenever a sync replaces it.
 - `changes.json` is how the phone talks back: plays and skips since the last sync, ratings
-  changed on the phone and (format 2) playlist changes, equalizer changes, songs added with
-  Add Folder and edited song details. LuxTunes adds them to the library and empties the
+  changed on the phone, and (format 2) playlist changes, equalizer changes, songs added with
+  Add Folder, and edited song details. LuxTunes adds them to the library and empties the
   file, keeping anything the phone wrote while it was reading; the app then keeps only what
   hasn't arrived yet. Besides that file, the app only writes song files it adds with Add
   Folder, and deletes the ones you delete.

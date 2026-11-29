@@ -59,8 +59,13 @@ data class LibraryState(
     /** LuxTunes 0.6+ takes playlist changes back; before that only playlists made here can change. */
     fun canEdit(p: Playlist): Boolean = p.onPhone || formatVersion >= 2
 
-    /** A named group of songs for a group page: kind is artist, trackartist, genre, composer or tvshow. */
-    fun group(kind: String, name: String): Artist? = groupsOf(kind).firstOrNull { it.name == name }
+    /** A named group of songs for a group page: kind is artist, trackartist, genre, composer, or tvshow. */
+    fun group(kind: String, name: String): Artist? = groupIndex.getOrPut(kind) {
+        // Looked up by name, worked out once per kind (the first of a name wins, as before).
+        HashMap<String, Artist>().apply { for (g in groupsOf(kind)) putIfAbsent(g.name, g) }
+    }[name]
+
+    private val groupIndex = java.util.concurrent.ConcurrentHashMap<String, Map<String, Artist>>()
 
     /**
      * The album artist page for a song: its album's artist, or (when that's only a name for
@@ -94,7 +99,7 @@ data class LibraryState(
  *
  *  - In: whenever LuxTunes writes a new library.db, it's copied into the app's
  *    database (song details, ratings, play counts, playlists).
- *  - Out: plays, skips and ratings made on the phone are kept in the app's
+ *  - Out: plays, skips, and ratings made on the phone are kept in the app's
  *    database and mirrored into changes.json. When LuxTunes has emptied that
  *    file, what it held has reached the computer and is taken off.
  *  - changes.json is written right away, also while the phone is plugged in,
@@ -286,7 +291,7 @@ class Repository(private val context: Context, private val prefs: Prefs) {
 
     private var eqSave: Job? = null
 
-    /** A change on the phone: heard at once, saved and sent to LuxTunes when the sliders settle. */
+    /** A change on the phone: heard at once, saved, and sent to LuxTunes when the sliders settle. */
     fun setEqualizer(e: EqSettings) {
         _equalizer.value = e
         _equalizerChangedHere.value = true
@@ -528,7 +533,7 @@ class Repository(private val context: Context, private val prefs: Prefs) {
             sortText(a.tracks.firstOrNull { it.browseArtist.equals(a.name, ignoreCase = true) }?.browseSortArtist ?: a.name)
         }
         val podcasts = albumsOf(all.filter { it.mediaKind == "podcast" }).sortedBy { sortText(it.name) }
-        // Artists by the songs' own artist, genres and composers: each a group of (parts of) albums.
+        // Artists by the songs' own artist, genres, and composers: each a group of (parts of) albums.
         // A song can be in several groups (genres: "Metalcore, Post-hardcore" is in both).
         fun groupsOfNames(names: (Track) -> List<String>): List<Artist> =
             groupByNames(music, names).map { (name, songs) ->
@@ -602,6 +607,9 @@ class Repository(private val context: Context, private val prefs: Prefs) {
             transferMode = transferMode,
             message = if (all.isEmpty()) message ?: "No songs yet." else message,
         )
+        // Ready Search's folded text now, so the first search is quick (cheap once done).
+        val shown = _state.value
+        scope.launch(Dispatchers.Default) { LibrarySearch.warmUp(shown) }
     }
 
     private fun albumsOf(tracks: List<Track>): List<Album> = tracks.groupBy { it.albumKey }.map { (key, songs) ->

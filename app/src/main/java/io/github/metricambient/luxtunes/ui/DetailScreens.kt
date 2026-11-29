@@ -80,7 +80,7 @@ import io.github.metricambient.luxtunes.data.sortText
 import io.github.metricambient.luxtunes.data.whoOf
 
 /**
- * An album, artist or playlist page: the list, with the bottom bar (back, and the page's
+ * An album, artist, or playlist page: the list, with the bottom bar (back, and the page's
  * ⋮ menu) under it. The floating mini player sits above the bar; the list leaves room for it.
  */
 @Composable

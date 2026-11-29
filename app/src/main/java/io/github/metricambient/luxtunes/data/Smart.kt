@@ -9,7 +9,7 @@ import kotlin.random.Random
 
 /**
  * Smart playlists, ported from LuxTunes (src/luxtunes/core/smart.py) so the phone
- * reads, evaluates and writes exactly the same two binary blocks LuxTunes keeps:
+ * reads, evaluates, and writes exactly the same two binary blocks LuxTunes keeps:
  *
  *  - Smart Info (112 bytes): live updating, match rules, limit on, limit type,
  *    limit sort ("selected by"), limit value, match only checked items, "least …".

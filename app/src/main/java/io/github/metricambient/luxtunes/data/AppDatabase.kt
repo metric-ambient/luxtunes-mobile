@@ -29,7 +29,7 @@ data class PlaylistEdit(
 /**
  * The app's own database (in its private storage). It holds a copy of the
  * library LuxTunes synced, plus what happened on the phone and hasn't reached
- * LuxTunes yet: plays, skips and ratings (`pending`) and playlist changes
+ * LuxTunes yet: plays, skips, and ratings (`pending`) and playlist changes
  * (`playlist_edits`). The copy is replaced whenever LuxTunes writes a new
  * library.db; the other two only shrink once LuxTunes has taken the changes.
  */
@@ -458,7 +458,7 @@ class AppDatabase(context: Context) : SQLiteOpenHelper(context, "app.db", null, 
         writableDatabase.delete("playlist_edits", "state = ?", arrayOf(PlaylistEdit.DELIVERED.toString()))
     }
 
-    // ---- Plays, skips and ratings not yet sent to LuxTunes ------------------------------------
+    // ---- Plays, skips, and ratings not yet sent to LuxTunes ------------------------------------
 
     fun loadPending(): Map<String, PendingEntry> {
         val out = mutableMapOf<String, PendingEntry>()

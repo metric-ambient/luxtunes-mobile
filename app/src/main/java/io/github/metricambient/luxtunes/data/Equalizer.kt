@@ -77,7 +77,7 @@ object Eq {
     }
 }
 
-/** A preset: a name, the preamp and the ten bands, in dB. */
+/** A preset: a name, the preamp, and the ten bands, in dB. */
 data class EqPreset(val name: String, val preamp: Double, val bands: List<Double>) {
     val isFlat: Boolean get() = preamp == 0.0 && bands.all { it == 0.0 }
 
@@ -101,7 +101,7 @@ data class EqPreset(val name: String, val preamp: Double, val bands: List<Double
 
 /**
  * The equalizer's settings: on or off, the chosen preset (or Manual), the Manual
- * values and the preset list in menu order.
+ * values, and the preset list in menu order.
  */
 data class EqSettings(
     val on: Boolean = false,

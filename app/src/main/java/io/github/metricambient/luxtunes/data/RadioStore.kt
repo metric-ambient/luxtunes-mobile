@@ -68,7 +68,7 @@ class RadioStore(private val context: Context, private val repository: Repositor
     fun tracks(radio: Radio?, library: LibraryState): List<Track> =
         radio?.trackIds.orEmpty().mapNotNull { library.byId[it] }
 
-    /** A new radio from this song, its album or its artist, replacing the current one. Its songs, in order. */
+    /** A new radio from this song, its album, or its artist, replacing the current one. Its songs, in order. */
     suspend fun start(kind: String, seed: Track): List<Track> = work {
         val radio = RadioMix.start(input(), kind, seed, discover = _radio.value?.discover ?: false)
         save(radio)

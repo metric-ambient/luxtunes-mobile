@@ -200,7 +200,7 @@ internal fun EditTagsDialog(ids: List<String>) {
         if (!single || !start["artists"].isNullOrBlank()) emptyList()
         else suggestSplit(start["artist"], (library.trackArtists.map { it.name } + library.artists.map { it.name }).map { it.lowercase() }.toSet())
     }
-    // Genre, Artists and Featured Artist as pills; what's typed in their boxes stays in `values`.
+    // Genre, Artists, and Featured Artist as pills; what's typed in their boxes stays in `values`.
     val pills = remember(tracks) {
         mutableStateMapOf<String, List<String>>().apply {
             for (c in PILL_FIELDS) put(c, when {
@@ -356,7 +356,7 @@ private val PILL_FIELDS = setOf("artists", "featured_artist", "genre")
 
 /**
  * A pill box (Genre, Artists, Featured Artist): each name a pill with ✕ to remove it. Type a
- * name and press Enter, pick a suggestion or choose from the library (▾); typing ";" (or ","
+ * name and press Enter, pick a suggestion, or choose from the library (▾); typing ";" (or ","
  * for genres) also makes a pill, and pasting "A; B" makes two. Tapping a pill puts it back in
  * the box to change; Backspace in an empty box does that with the last one.
  */

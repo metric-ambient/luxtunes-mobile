@@ -141,7 +141,7 @@ fun LuxTheme(content: @Composable () -> Unit) {
         )
     }
     MaterialTheme(colorScheme = scheme) {
-        // The text colour everywhere: it also gives taps their visible "flash".
+        // The text color everywhere: it also gives taps their visible "flash".
         CompositionLocalProvider(LocalContentColor provides palette.text, content = content)
     }
 }

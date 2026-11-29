@@ -37,7 +37,7 @@ import kotlinx.coroutines.launch
 // Radio Mixes are worked out away from the screen; this outlives the screen that started one.
 private val radioScope = MainScope()
 
-/** Song menu → Start Radio Mix…: from this song, its album or its artist. */
+/** Song menu → Start Radio Mix…: from this song, its album, or its artist. */
 fun chooseRadio(app: LuxTunesApp, nav: NavHostController, t: Track) {
     val kinds = listOf("song", "album", "artist")
     Dialogs.show(DialogRequest.Choose("Start Radio Mix", listOf("From This Song", "From This Album", "From This Artist"), -1) { i ->
@@ -231,7 +231,7 @@ private fun OpinionButtons(opinion: Int, onLike: () -> Unit, onDislike: () -> Un
         SmallToggle(if (opinion == 1) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
             "Like this song on Radio Mixes like this one" + if (opinion == 1) " (liked; tap to undo)" else "", opinion == 1, onLike)
         SmallToggle(Icons.Filled.Block,
-            "Not interested: skip it, take it off this Radio Mix and keep it off ones like it" +
+            "Not interested: skip it, take it off this Radio Mix, and keep it off ones like it" +
                 if (opinion == -1) " (chosen; tap to undo)" else "", opinion == -1, onDislike)
     }
 }

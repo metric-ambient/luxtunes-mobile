@@ -36,7 +36,7 @@ import androidx.navigation.NavHostController
 
 /**
  * Settings → Playback: what happens when: songs ending and starting, phone calls and other
- * apps, headset buttons, and plugging in or connecting headphones, speakers and cars.
+ * apps, headset buttons, and plugging in or connecting headphones, speakers, and cars.
  */
 @Composable
 fun PlaybackSettingsScreen(nav: NavHostController) {
@@ -77,7 +77,7 @@ fun PlaybackSettingsScreen(nav: NavHostController) {
         Heading("Headset Buttons")
         ToggleRow(
             "Obey Headset Commands",
-            "Play, pause and skip with the buttons on headphones, earbuds and Bluetooth devices.",
+            "Play, pause, and skip with the buttons on headphones, earbuds, and Bluetooth devices.",
             s.obeyHeadset,
         ) { on -> prefs.update { it.copy(obeyHeadset = on) } }
         ToggleRow(
@@ -99,7 +99,7 @@ fun PlaybackSettingsScreen(nav: NavHostController) {
         Heading("Bluetooth")
         ToggleRow(
             "Begin Play on Bluetooth Connect",
-            "Start playing when Bluetooth headphones, a speaker or a car connects.",
+            "Start playing when Bluetooth headphones, a speaker, or a car connects.",
             s.playOnBluetooth,
         ) { on -> prefs.update { it.copy(playOnBluetooth = on) } }
         ToggleRow(
@@ -125,13 +125,13 @@ private val HELP: List<Pair<String, String>> = listOf(
         "3. Open this app. It finds the LuxTunes folder by itself and shows your library.\n\n" +
         "If the app asks where your library is, choose the phone's storage or the SD card " +
         "(whichever you synced to). You can change it later in Settings → Library & Sync.",
-    "Plays, ratings and playlists go back to LuxTunes" to
+    "Plays, ratings, and playlists go back to LuxTunes" to
         "Everything you do here is remembered: songs played and skipped, star ratings, " +
-        "playlists you make or change, song details you edit, songs you add and equalizer " +
+        "playlists you make or change, song details you edit, songs you add, and equalizer " +
         "changes. At the next sync, LuxTunes picks it all up, so your computer library stays " +
         "up to date.\n\n" +
         "A song counts as played when it plays to the end, and as skipped when you press Next " +
-        "between 2 and 20 seconds into it (from the app, the notification, headphones or the " +
+        "between 2 and 20 seconds into it (from the app, the notification, headphones, or the " +
         "car). Tapping quickly through songs doesn't count as skipping them.\n\n" +
         "Settings → Library & Sync shows what's waiting to go back. Rename Library there gives " +
         "the library a new name, which goes to LuxTunes at the next sync too.",
@@ -139,7 +139,7 @@ private val HELP: List<Pair<String, String>> = listOf(
         "Tap a song to play it (Settings → Tabs & Browsing → Default Song Action decides what plays: the " +
         "list from that song, just that song, or the list shuffled).\n\n" +
         "The floating bar near the bottom shows what's playing; tap it for Now Playing. Beside " +
-        "it, Play plays whatever screen you're on (a tab, an artist, an album, a playlist or the " +
+        "it, Play plays whatever screen you're on (a tab, an artist, an album, a playlist, or the " +
         "Radio Mix). The Shuffle switch next to it (lit while on) makes Play shuffle; each screen " +
         "remembers whether you had it on. Tapping the bar grows it into Now Playing, art and all; Back shrinks it back.\n\n" +
         "In Now Playing, tap the album art (or the empty space around it) to see the lyrics and " +
@@ -152,7 +152,7 @@ private val HELP: List<Pair<String, String>> = listOf(
         "Names too long to fit (song, artist, album, a page's title) scroll across after a few " +
         "seconds, then pause and go again.\n\n" +
         "The bar at the bottom of Now Playing has Back, Radio Mix (a mix from the song), the " +
-        "sleep timer, the equalizer, Add to Playlist, the queue and More (Get Info is there).\n\n" +
+        "sleep timer, the equalizer, Add to Playlist, the queue, and More (Get Info is there).\n\n" +
         "Shuffle works as in LuxTunes: albums you've heard in the last two weeks come up early " +
         "less often, and songs you heard in the last two days (or this session) wait until " +
         "everything else has played. Albums and artists are kept well apart: in a big list, " +
@@ -162,16 +162,16 @@ private val HELP: List<Pair<String, String>> = listOf(
     "Finding things fast" to
         "Start scrolling a long list and a handle appears on the right edge. Drag it to jump " +
         "anywhere in the list; a big letter in the middle shows where you are (or the year, " +
-        "rating or plays, depending on how the list is sorted).\n\n" +
+        "rating, or plays, depending on how the list is sorted).\n\n" +
         "At the top of each tab: Search and Sort. Search covers the whole library (the buttons " +
-        "along its top narrow it to artists, albums, songs or playlists); it's also in every More " +
+        "along its top narrow it to artists, albums, songs, or playlists); it's also in every More " +
         "menu. It ignores case and accents (\"lumen\" finds Lümen, \"sigur ros\" finds Sigur Rós), " +
         "and finds songs with every word you type, in any of their details. Sort " +
         "has Inverse sort, to turn any order around: least played first, oldest first, Z to A. " +
         "Each tab remembers where you were in it.\n\n" +
-        "The Albums tab has quick filters along the top: All, Recently Added and Compilations.\n\n" +
+        "The Albums tab has quick filters along the top: All, Recently Added, and Compilations.\n\n" +
         "The tabs are along the bottom, with More at the bottom right (Search, Radio Mix, Sleep Timer, Add Folder, " +
-        "Rescan Device, Change Theme, Check for Updates and Settings). When there are more tabs " +
+        "Rescan Device, Change Theme, Check for Updates, and Settings). When there are more tabs " +
         "than fit, an arrow at the edge shows which way they are; tap it or swipe the tabs.",
     "Adding songs from the phone" to
         "Settings → Library & Sync → Add Folder to Library (also in the ⋮ menus) moves the songs in " +
@@ -183,8 +183,8 @@ private val HELP: List<Pair<String, String>> = listOf(
     "Editing song details" to
         "Get Info (in a song's ⋮ menu, an album's or artist's ⋮ menu, Now Playing's More, or the info " +
         "button in select mode) has an Edit button. Change the name, artist, album, year, track " +
-        "and disc numbers and more.\n\n" +
-        "Genre, Artists and Featured Artist are pills: type a name and press Enter (or pick a " +
+        "and disc numbers, and more.\n\n" +
+        "Genre, Artists, and Featured Artist are pills: type a name and press Enter (or pick a " +
         "suggestion, or choose one from the library with ▾); typing ; (and , for genres) also " +
         "makes a pill, and pasting \"A; B\" makes two. ✕ removes a pill; tapping it puts it back " +
         "in the box to change. A song with several genres is listed under each in the Genres tab.\n\n" +
@@ -200,12 +200,12 @@ private val HELP: List<Pair<String, String>> = listOf(
         "Radio Mix makes an endless mix of related songs from your library. Start one with the " +
         "Radio Mix button (two notes in a circular arrow) at the bottom of Now Playing (from the " +
         "song), an album page (from the album) or an artist page (from the artist), or from a ⋮ " +
-        "menu: Start Radio Mix from Song, Album or Artist. Songs are picked by how close their " +
-        "genres are, with the artist, your playlists, plays, ratings and year counting too. Near " +
+        "menu: Start Radio Mix from Song, Album, or Artist. Songs are picked by how close their " +
+        "genres are, with the artist, your playlists, plays, ratings, and year counting too. Near " +
         "the end, 25 more songs are added, never repeating one. Find it again at the top of the " +
         "Playlists tab or in the main More menu.\n\n" +
         "On the Radio Mix screen: ♥ likes a song on Radio Mixes like this one; ⊘ (not interested) " +
-        "skips it, takes it off and keeps it off ones like it. Remove from Radio Mix counts the same " +
+        "skips it, takes it off, and keeps it off ones like it. Remove from Radio Mix counts the same " +
         "as ⊘. Tap the lit one again to undo. Refresh makes a new mix from the same start; Discover " +
         "(lit while on) prioritizes related songs you rarely or never play. More (⋮) has Save as " +
         "Playlist (it opens the new playlist so you can rename it) and Likes & Dislikes (also in " +
@@ -217,7 +217,7 @@ private val HELP: List<Pair<String, String>> = listOf(
         "you queued before). Add to End of Queue puts them at the very end.\n\n" +
         "See or change the queue with the list button at the bottom of Now Playing; Back " +
         "returns to Now Playing.",
-    "Artists, albums and playlists" to
+    "Artists, albums, and playlists" to
         "On an artist page, two buttons beside the picture switch with one tap: shuffling by " +
         "songs or by albums (or long-press the Shuffle switch beside the floating bar and pick " +
         "Shuffle by Song or Shuffle by Album; while Shuffle is on, it shows Song or Album), and Song View (all the songs in one list) or Album View. Each artist " +
@@ -241,7 +241,7 @@ private val HELP: List<Pair<String, String>> = listOf(
         "like \"Rating is 5 stars\" or \"Genre contains Rock\". Smart playlists work the same " +
         "way as in LuxTunes and go back to it at the next sync.",
     "Selecting several songs" to
-        "Long-press a song, album or artist to start ticking, then tick the others you want (the " +
+        "Long-press a song, album, or artist to start ticking, then tick the others you want (the " +
         "box at the top right ticks everything; tap it again to clear). Then add them to the " +
         "queue or a playlist, open Get Info (to edit " +
         "them together), or delete them from the phone.\n\n" +
@@ -249,21 +249,21 @@ private val HELP: List<Pair<String, String>> = listOf(
         "if the song is still chosen there, the next sync copies it back.",
     "Equalizer and sound" to
         "Settings → Sound has the equalizer (with the same presets as LuxTunes), crossfade " +
-        "between songs, playback speed for music, audiobooks and podcasts, ReplayGain (evens out " +
+        "between songs, playback speed for music, audiobooks, and podcasts, ReplayGain (evens out " +
         "loudness) and mono.\n\n" +
         "The equalizer button at the bottom of Now Playing switches presets quickly.\n\n" +
-        "Set EQ… in a song's, album's, artist's or playlist's ⋮ menu gives those songs their own " +
+        "Set EQ… in a song's, album's, artist's, or playlist's ⋮ menu gives those songs their own " +
         "preset (as LuxTunes does). It goes to LuxTunes at the next sync.\n\n" +
         "What happens during phone calls and when another app plays sound (pause, carry on " +
         "afterwards, or ignore other apps) is in Settings → Playback → Calls and Other Apps.",
     "Making it look your way" to
-        "Settings → Appearance: choose Dark, Material or Light, and your own background, accent and " +
+        "Settings → Appearance: choose Dark, Material, or Light, and your own background, accent, and " +
         "text colors. Auto Accent takes the accent from the album art. Further down: no album " +
         "art, and highlighting timed lyrics.\n\n" +
         "Settings → Tabs & Browsing: choose which tabs show and what a tap does. In the overview, " +
         "long-press a tab at the bottom and drag it where you want it (hold it near an edge to " +
         "scroll the bar). It also has smart playlists at the end of the list, grouping " +
-        "compilations and hiding Featured On.\n\n" +
+        "compilations, and hiding Featured On.\n\n" +
         "Settings → Playback: Autoplay, and whether Now Playing opens when a song starts.",
     "Sleep timer" to
         "Tap the moon at the bottom of Now Playing (or choose Sleep Timer… in a ⋮ menu) and pick " +
@@ -275,10 +275,10 @@ private val HELP: List<Pair<String, String>> = listOf(
         "Bluetooth connect, and stop a car from starting music by itself.",
     "Android Auto" to
         "With the phone connected to a car (or Android Auto on the phone), LuxTunes shows on the " +
-        "car's screen with four tabs: Playlists, Artists, Albums and Radio Mix. Pick a song in a " +
+        "car's screen with four tabs: Playlists, Artists, Albums, and Radio Mix. Pick a song in a " +
         "list and the list plays from there; an artist has Shuffle at the top; the Radio Mix tab " +
         "can start a new mix from the song playing. Search, and \"play …\" by voice, find artists, " +
-        "albums and songs.\n\n" +
+        "albums, and songs.\n\n" +
         "Android Auto only lists apps from the Play Store unless you allow others: in the Android " +
         "Auto settings on the phone, tap Version several times to turn on developer settings, " +
         "then in its ⋮ menu choose Developer settings and turn on Unknown sources.\n\n" +

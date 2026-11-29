@@ -9,7 +9,7 @@ import java.nio.ByteOrder
 import kotlin.math.roundToInt
 
 /**
- * The player's sound stage for the equalizer, ReplayGain and mono (see SoundFilter).
+ * The player's sound stage for the equalizer, ReplayGain, and mono (see SoundFilter).
  * Works on 16-bit audio, which is what the phone's decoders give; anything else
  * passes through. With nothing to do, the samples are copied untouched.
  */

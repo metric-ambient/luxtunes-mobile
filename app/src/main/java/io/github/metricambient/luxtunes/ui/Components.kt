@@ -231,12 +231,14 @@ fun SearchField(value: String, onChange: (String) -> Unit, modifier: Modifier = 
  * ("lumen" finds Lümen, "sigur ros" finds Sigur Rós). Each word may be part of a word.
  */
 fun matches(query: String, vararg texts: String): Boolean {
+    if (query.isBlank()) return true
     val words = searchWords(query)
     return words.isEmpty() || matchesWords(fold(texts.joinToString(" ")), words)
 }
 
-/** Search on a song: its name, artist, album artist, album, composer, genre, featured artists and Artists. */
+/** Search on a song: its name, artist, album artist, album, composer, genre, featured artists, and Artists. */
 fun matchesSong(query: String, t: Track): Boolean {
+    if (query.isBlank()) return true
     val words = searchWords(query)
     return words.isEmpty() || matchesWords(t.searchText, words)
 }

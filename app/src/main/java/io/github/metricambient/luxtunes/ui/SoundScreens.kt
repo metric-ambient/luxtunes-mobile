@@ -180,7 +180,7 @@ private fun SpeedDialog(title: String, speed: Float, pitchFix: Boolean, onDismis
     )
 }
 
-/** Settings → Sound → Adjust Equalizer: on/off, preset, the preamp and ten bands, saving presets. */
+/** Settings → Sound → Adjust Equalizer: on/off, preset, the preamp and ten bands, and saving presets. */
 @Composable
 fun EqualizerScreen(nav: NavHostController) {
     val app = app()
@@ -265,7 +265,7 @@ fun EqualizerScreen(nav: NavHostController) {
     }
 }
 
-/** One band (or the preamp): its name, a -12…+12 dB slider and the value. */
+/** One band (or the preamp): its name, a -12…+12 dB slider, and the value. */
 @Composable
 private fun BandRow(label: String, db: Double, onChange: (Double) -> Unit) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {

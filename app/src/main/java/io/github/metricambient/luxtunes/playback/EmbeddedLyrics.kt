@@ -8,7 +8,7 @@ import java.nio.charset.Charset
 
 /**
  * Finds the lyrics stored in a song file, from the tags the player has already
- * read: ID3 "USLT" (MP3), "©lyr" (M4A, which Media3 reports as USLT) and the
+ * read: ID3 "USLT" (MP3), "©lyr" (M4A, which Media3 reports as USLT), and the
  * Vorbis comment LYRICS / UNSYNCEDLYRICS (FLAC, Ogg).
  */
 object EmbeddedLyrics {

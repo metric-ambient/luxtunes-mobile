@@ -55,7 +55,7 @@ fun playGroup(app: LuxTunesApp, nav: NavHostController, tracks: List<Track>, act
     showPlayer(nav, tracks)
 }
 
-/** A tap on an artist, album or playlist: open it, or play it (Settings → Tabs & Browsing). */
+/** A tap on an artist, album, or playlist: open it, or play it (Settings → Tabs & Browsing). */
 fun tapGroup(app: LuxTunesApp, nav: NavHostController, tracks: List<Track>, action: GroupAction, route: String) {
     if (action == GroupAction.VIEW) nav.go(route) else playGroup(app, nav, tracks, action)
 }

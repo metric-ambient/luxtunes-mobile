@@ -75,7 +75,7 @@ import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import io.github.metricambient.luxtunes.data.Track
 
-/** The bar along the bottom of the main screen, album, artist and playlist pages and Search. */
+/** The bar along the bottom of the main screen, the album, artist, and playlist pages, and Search. */
 val BOTTOM_BAR = 64.dp
 
 /** Room the floating player takes over a screen's list, so the end of the list can scroll clear of it. */
@@ -374,7 +374,7 @@ fun Menu.asMoreItems(): List<MoreItem> = map { (label, action) -> MoreItem(label
 
 /**
  * A page's bottom bar: Back at the left, More at the right (icons only; names are for the
- * main screen). With `tracks` (album, artist and playlist pages), the same buttons as Now
+ * main screen). With `tracks` (album, artist, and playlist pages), the same buttons as Now
  * Playing's between them: Radio Mix, the sleep timer, the equalizer, Add to Playlist (for the
  * page's songs) and the queue. `radio` starts a Radio Mix from what the page shows (album,
  * artist); without it the Radio Mix button opens the Radio Mix screen. Get Info (for the
@@ -420,7 +420,7 @@ fun PageBottomBar(
         val info: Menu = if (!tracks.isNullOrEmpty() && menu.none { it.first == "Get Info" }) {
             listOf("Get Info" to { Dialogs.show(DialogRequest.Info(tracks.map { it.id })) })
         } else emptyList()
-        // Every page's More menu ends with Search (not on Search itself), Rescan Device and Settings.
+        // Every page's More menu ends with Search (not on Search itself), Rescan Device, and Settings.
         val labels = (menu + info).map { it.first }.toSet()
         val onSearch = nav.currentDestination?.route == Routes.SEARCH
         val end = listOfNotNull(

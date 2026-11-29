@@ -84,7 +84,7 @@ private val TEXT_SUGGESTIONS = listOf(
 
 private fun hexOf(c: Color) = "%06X".format(c.toArgb() and 0xFFFFFF)
 
-/** Settings → Appearance: three styles, the selected style's three colors, album art and lyrics. */
+/** Settings → Appearance: three styles, the selected style's three colors, album art, and lyrics. */
 @Composable
 fun ThemeSettingsScreen(nav: NavHostController) {
     val prefs = app().prefs
@@ -143,7 +143,7 @@ fun ThemeSettingsScreen(nav: NavHostController) {
         Heading("Album Art and Lyrics")
         ToggleRow(
             "Disable Album Art",
-            "Show every song, album and artist as if it had no album art (a plain music note).",
+            "Show every song, album, and artist as if it had no album art (a plain music note).",
             s.noAlbumArt,
         ) { on -> prefs.update { it.copy(noAlbumArt = on) } }
         ToggleRow(

@@ -59,7 +59,7 @@ import kotlin.math.min
  * LuxTunes does on the computer: a play when a song ends, a skip when Next is
  * pressed between 2 and 20 seconds into it (from its start time, as in iTunes).
  *
- * Settings → Sound is applied here: the equalizer, ReplayGain and mono (in the
+ * Settings → Sound is applied here: the equalizer, ReplayGain, and mono (in the
  * audio processor), speed, autoplay, and crossfades between songs.
  */
 @androidx.annotation.OptIn(UnstableApi::class)
@@ -475,7 +475,7 @@ class PlaybackService : MediaLibraryService() {
 
     // ---- Cars (Android Auto) ------------------------------------------------------------
 
-    /** Only car apps, the system's media controls and LuxTunes itself may list the library. */
+    /** Only car apps, the system's media controls, and LuxTunes itself may list the library. */
     private fun mayBrowse(browser: MediaSession.ControllerInfo): Boolean =
         browser.packageName == packageName || browser.packageName in CarLibrary.ALLOWED_BROWSERS
 
@@ -556,7 +556,7 @@ class PlaybackService : MediaLibraryService() {
 
     private fun trackOf(item: MediaItem?): Track? = item?.mediaId?.let { repository.track(it) }
 
-    /** What a song's sound goes through: its equalizer preset, ReplayGain and mono. */
+    /** What a song's sound goes through: its equalizer preset, ReplayGain, and mono. */
     private fun filterFor(t: Track?): SoundFilter.Settings {
         val s = app.prefs.current
         if (t == null) return SoundFilter.Settings(mono = s.forceMono)
