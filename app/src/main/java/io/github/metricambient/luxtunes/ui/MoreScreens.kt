@@ -135,6 +135,18 @@ private val HELP: List<Pair<String, String>> = listOf(
         "car). Tapping quickly through songs doesn't count as skipping them.\n\n" +
         "Settings → Library & Sync shows what's waiting to go back. Rename Library there gives " +
         "the library a new name, which goes to LuxTunes at the next sync too.",
+    "Syncing over Wi-Fi" to
+        "With the phone and the computer on the same Wi-Fi network, you can sync without a cable " +
+        "(Android 10 or newer):\n\n" +
+        "1. On the computer, in LuxTunes, choose File → Sync Phone over Wi-Fi…. A code appears.\n" +
+        "2. Scan it with the phone's camera app and open the link it finds (or open Settings → " +
+        "Library & Sync → Sync over Wi-Fi… first, to see the steps).\n" +
+        "3. Check the computer's address and tap Connect.\n" +
+        "4. Sync the phone in LuxTunes as you would over USB. Keep the app on screen until it " +
+        "finishes; the screen stays on meanwhile.\n\n" +
+        "The connection ends when LuxTunes is done, when you tap Disconnect, when the app goes to " +
+        "the background, or when the phone leaves the Wi-Fi network. Each code works once: for the " +
+        "next sync, show a new one on the computer.",
     "Playing music" to
         "Tap a song to play it (Settings → Tabs & Browsing → Default Song Action decides what plays: the " +
         "list from that song, just that song, or the list shuffled).\n\n" +

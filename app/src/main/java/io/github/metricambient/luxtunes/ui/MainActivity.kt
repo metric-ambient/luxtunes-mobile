@@ -67,12 +67,28 @@ import androidx.navigation.navArgument
 import io.github.metricambient.luxtunes.LuxTunesApp
 import io.github.metricambient.luxtunes.data.LuxFolder
 import io.github.metricambient.luxtunes.data.StorageChoice
+import io.github.metricambient.luxtunes.data.WifiSync
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent { LuxTheme { Root() } }
+        if (savedInstanceState == null) wifiCode(intent)
+    }
+
+    // The app is already open and a code is scanned with the camera app.
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        wifiCode(intent)
+    }
+
+    /** A LuxTunes Wi-Fi sync code (luxtunes://wifi-sync?…): shown for the person to confirm. */
+    private fun wifiCode(intent: Intent?) {
+        val data = intent?.data ?: return
+        if (data.scheme.equals("luxtunes", ignoreCase = true) && data.host.equals("wifi-sync", ignoreCase = true)) {
+            WifiSync.offer(data.toString())
+        }
     }
 
     override fun onStart() {
@@ -82,6 +98,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         (application as LuxTunesApp).player.release()
+        // Wi-Fi sync only runs while the app is on screen.
+        if (!isChangingConfigurations) WifiSync.disconnect("The app went to the background, so the connection to the computer ended.")
         super.onStop()
     }
 }
@@ -104,6 +122,7 @@ object Routes {
     const val SETTINGS_PLAYBACK = "settings/playback"
     const val SETTINGS_HELP = "settings/help"
     const val SETTINGS_LICENSES = "settings/licenses"
+    const val SETTINGS_WIFI = "settings/wifi"
     fun album(key: String) = "album/${Uri.encode(key)}"
     /** An album artist's page. */
     fun artist(name: String) = group("artist", name)
@@ -203,6 +222,14 @@ private fun MainScreens() {
         showMini = wantMini
     }
     val mini = showMini && wantMini && Morph.running == null
+    // A Wi-Fi sync code was scanned: show it.
+    val wifiShow by WifiSync.show.collectAsState()
+    LaunchedEffect(wifiShow) {
+        if (wifiShow) {
+            WifiSync.shown()
+            nav.go(Routes.SETTINGS_WIFI)
+        }
+    }
     // The floating player sits over the bottom of the screen, above its bottom bar if it
     // has one; lists leave room for it at their end.
     Box(Modifier.fillMaxSize()) {
@@ -253,6 +280,7 @@ private fun MainScreens() {
                 screen(nav, Routes.SETTINGS_PLAYBACK) { PlaybackSettingsScreen(nav) }
                 screen(nav, Routes.SETTINGS_HELP) { HelpScreen(nav) }
                 screen(nav, Routes.SETTINGS_LICENSES) { LicensesScreen(nav) }
+                screen(nav, Routes.SETTINGS_WIFI) { WifiSyncScreen(nav) }
                 screen(nav, Routes.SEARCH) { SearchScreen(nav) }
                 screen(nav, Routes.QUEUE) { QueueScreen(nav) }
                 screen(nav, Routes.RADIO) { RadioScreen(nav) }

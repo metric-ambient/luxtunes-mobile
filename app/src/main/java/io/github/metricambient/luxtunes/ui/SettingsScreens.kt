@@ -173,6 +173,12 @@ fun LibrarySettingsScreen(nav: NavHostController) {
         if (library.transferMode) InfoRow("USB file transfer", "On")
         Spacer(Modifier.height(16.dp))
         ButtonWithHelp(
+            "Sync over Wi-Fi…",
+            "Sync with LuxTunes on your computer without a cable, when the phone and the computer are " +
+                "on the same Wi-Fi network (Android 10 or newer). On the computer, in LuxTunes, " +
+                "choose File → Sync Phone over Wi-Fi…, then scan the code it shows with this phone's camera app.",
+        ) { nav.go(Routes.SETTINGS_WIFI) }
+        ButtonWithHelp(
             "Rename Library…",
             "Gives the library a new name. It shows here at once and goes to LuxTunes on your " +
                 "computer at the next sync. LuxTunes (0.9.4 or later) asks there whether to use it or keep its own name.",
@@ -581,7 +587,13 @@ fun AboutScreen(nav: NavHostController) {
         Text(
             "LuxTunes Mobile collects nothing about you. It has no accounts, no ads, no " +
                 "analytics, and no tracking. Your music, ratings, plays, and playlists stay on this " +
-                "phone and go only to your own computer, over the USB cable, when you sync.\n\n" +
+                "phone and go only to your own computer, over the USB cable or your own Wi-Fi network, " +
+                "when you sync.\n\n" +
+                "Sync over Wi-Fi connects only to an address on your local network, only to the computer " +
+                "whose code you scanned (its certificate must match the code), only after you tap Connect, " +
+                "and only while the app is open. The computer can only reach the LuxTunes folders. The app " +
+                "makes up a random identifier once, so LuxTunes recognizes the phone next time; it is not " +
+                "tied to the phone or to you.\n\n" +
                 "The app goes online only when you choose Check for Updates (and it asks first). " +
                 "It then asks github.com for the newest version, and downloads it if you say so. " +
                 "Like any website, GitHub sees your internet address when that happens; nothing " +

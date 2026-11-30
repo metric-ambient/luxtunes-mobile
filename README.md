@@ -30,7 +30,7 @@ next sync.
   light up the line being sung. Hold Previous or Next to rewind or fast-forward. Works in
   split screen and landscape. Lock-screen, notification, and Bluetooth controls; the
   notification stays while paused.
-- Records plays, skips, and ratings and hands them to LuxTunes at the next USB sync. A skip
+- Records plays, skips, and ratings and hands them to LuxTunes at the next sync. A skip
   is pressing Next between 2 and 20 seconds into a song, as in LuxTunes.
 - Shuffle works as in LuxTunes: albums heard lately come up early less often, songs heard
   in the last two days wait until last, and albums and artists are kept well apart. Also shuffle by albums or by artists.
@@ -65,10 +65,15 @@ next sync.
   shows (choose them in Settings → Tabs & Browsing, drag to reorder), Edit mode to tick several, Get Info with
   editing of song details (sent to LuxTunes at the next sync), and deleting songs from the
   phone (LuxTunes puts them back at the next sync if they're still chosen there).
+- Sync over Wi-Fi (Android 10 or newer): scan the code LuxTunes shows (File → Sync Phone
+  over Wi-Fi…) with the phone's camera, confirm, and LuxTunes syncs the phone as over USB.
+  The phone only connects to the computer whose code was scanned, over an encrypted
+  connection on the local network, and only while the app is open.
 - Add Folder to Library moves (or copies) songs already on the phone into the library;
   they go to LuxTunes at the next sync (LuxTunes 0.8.2 or newer).
 - Picks up where you left off: the play queue, the song, and the position.
-- Goes online only when you ask it to (Check for Updates), and says so first.
+- Goes online only when you ask it to (Check for Updates), and says so first. Sync over
+  Wi-Fi stays on your local network.
   No Google services, so it also runs on de-Googled phones.
 
 Needs Android 8 or newer.
@@ -77,8 +82,15 @@ Needs Android 8 or newer.
 
 LuxTunes Mobile collects nothing about you: no accounts, ads, analytics, or tracking.
 Your music, ratings, plays, and playlists stay on the phone and go only to your own
-computer, over USB, when you sync. The app goes online only when you choose Check for
-Updates (it asks first); GitHub then sees your internet address, as any website would.
+computer, over USB or your own Wi-Fi network, when you sync. The app goes online only when
+you choose Check for Updates (it asks first); GitHub then sees your internet address, as any
+website would.
+
+Sync over Wi-Fi connects only to an address on your local network, only to the computer whose
+code you scanned (its certificate must match the code), only after you tap Connect, and only
+while the app is open. The computer can only reach the `LuxTunes` folders. The app makes up a
+random identifier once, so LuxTunes recognizes the phone next time; it is not tied to the phone
+or to you.
 
 Radio Mix is worked out on the phone. The mix and your Radio Mix likes and dislikes are kept in
 the app's private storage (never the shared `LuxTunes` folder), and are never sent or synced.
