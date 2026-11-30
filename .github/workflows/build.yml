@@ -91,8 +91,13 @@ jobs:
         with:
           name: LuxTunes-Mobile-${{ github.run_number }}
 
+      # The release's title: tag v0.9.7 -> "LuxTunes App 0.9.7".
+      - name: Name the release
+        run: echo "RELEASE_NAME=LuxTunes App ${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+
       - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
+          name: ${{ env.RELEASE_NAME }}
           files: |
             LuxTunes-Mobile-*.apk
             LuxTunes-Mobile.apk
