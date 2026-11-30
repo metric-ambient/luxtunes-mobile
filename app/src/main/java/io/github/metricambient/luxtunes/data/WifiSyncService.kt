@@ -52,7 +52,8 @@ class WifiSyncService : Service() {
         )
         hold()
         if (watching == null) watching = scope.launch {
-            combine(WifiSync.state, WifiSync.question) { s, q -> s to q }.collect { (s, q) ->
+            // The bar's text too: Connect Only shows "Syncing…" only while files come and go.
+            combine(WifiSync.state, WifiSync.question, WifiSync.banner) { s, q, _ -> s to q }.collect { (s, q) ->
                 if (s is WifiSync.State.Idle) {
                     stop()
                 } else {
@@ -119,7 +120,9 @@ class WifiSyncService : Service() {
                     if (done >= 0 && total > 0) b.setProgress(total, done.coerceAtMost(total), false) else b.setProgress(0, 0, true)
                 } else {
                     b.setContentTitle("Connected to ${s.computer.name}")
-                    b.setContentText(s.result?.lineSequence()?.firstOrNull() ?: s.activity?.now ?: "Over Wi-Fi")
+                    // No file names: "Syncing…" while LuxTunes moves files (Connect Only), else "Over Wi-Fi".
+                    val busy = s.start == "connect" && WifiSync.banner.value?.let { !it.idle && !it.finished } == true
+                    b.setContentText(s.result?.lineSequence()?.firstOrNull() ?: if (busy) "Syncing…" else "Over Wi-Fi")
                 }
             }
             is WifiSync.State.Idle -> b.setContentTitle("Wi-Fi sync")

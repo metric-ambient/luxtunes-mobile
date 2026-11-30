@@ -119,12 +119,15 @@ object WifiSync {
      * The floating sync bar (above the floating player, on the sync screen, and in Now
      * Playing): what a running sync is doing, then its result for a few seconds.
      * done/total: for the bar (total 0: no count, the bar moves by itself).
+     * idle: Connect Only with nothing coming in ("Connected to …"): the bar stays still.
      */
-    data class Banner(val fingerprint: String, val text: String, val done: Int = 0, val total: Int = 0, val finished: Boolean = false)
+    data class Banner(val fingerprint: String, val text: String, val done: Int = 0, val total: Int = 0, val finished: Boolean = false, val idle: Boolean = false)
 
     private val _banner = MutableStateFlow<Banner?>(null)
     val banner: StateFlow<Banner?> = _banner.asStateFlow()
     private var bannerJob: Job? = null
+    private var quietJob: Job? = null       // Connect Only: back to "Connected to …" when requests stop
+    private const val QUIET_BAR_MS = 3_000L
 
     private fun showBanner(b: Banner?) {
         bannerJob?.cancel()
@@ -359,7 +362,7 @@ object WifiSync {
         job = scope.launch {
             var watch: ConnectivityManager.NetworkCallback? = null
             var mismatch = false
-            var opened = false         // the opening message went out
+            var opened = false         // the computer was reached (the opening message goes out next)
             var talked = false         // LuxTunes let this phone in
             try {
                 val ks = keyStore()
@@ -404,6 +407,9 @@ object WifiSync {
                     }
                 }
                 val raw: Socket = found!!
+                // Reached: from here, a connection closed before LuxTunes answers means it did
+                // not accept this phone (it closes straight after the opening message), not "not found".
+                opened = true
                 watch = watchNetwork(app, network)
                 // The opening message, before TLS: LuxTunes says nothing to anything else.
                 val random = ByteArray(16).also { SecureRandom().nextBytes(it) }
@@ -411,7 +417,6 @@ object WifiSync {
                     write(WifiComputer.opening(computer.secret, random, System.currentTimeMillis() / 1000))
                     flush()
                 }
-                opened = true
                 val secure = tls.socketFactory.createSocket(raw, address, computer.port, true) as SSLSocket
                 socket = secure
                 secure.enabledProtocols = arrayOf("TLSv1.3")
@@ -437,6 +442,8 @@ object WifiSync {
                 holdingLibrary = start == "connect"
                 _state.value = State.Connected(computer, answer.optString("name").take(100).ifBlank { "LuxTunes" },
                     answer.optString("library").take(100), start, Phase.Waiting)
+                // Connect Only: the bar shows the connection for as long as it is open.
+                if (start == "connect") showBanner(Banner(computer.fingerprint, "Connected to ${computer.name}", idle = true))
                 val host = Host(app, computer, onLibrary)
                 val p = WifiPhone(storages(app), input, output, host)
                 phone = p
@@ -458,7 +465,7 @@ object WifiSync {
                     why != null -> end(fingerprint, why)
                     mismatch -> end(fingerprint, "This is not the computer this phone was paired with, so the app disconnected. If “${computer.name}” is new, pair it again by syncing once by cable.", failed = true)
                     talked -> end(fingerprint, "The connection to “${computer.name}” was lost. If a sync was running, start it again.", failed = true)
-                    // Closed right after the opening message, or turned away during TLS.
+                    // Reached, then closed right after the opening message, or turned away during TLS.
                     opened -> end(fingerprint, notAccepted(computer), failed = true)
                     else -> end(fingerprint, "Could not connect to “${computer.name}” (${e.message ?: e.javaClass.simpleName}).", failed = true)
                 }
@@ -526,9 +533,18 @@ object WifiSync {
 
         override fun activity(a: WifiPhone.Activity) {
             update { it.copy(activity = a) }
-            // Connect Only: LuxTunes runs the sync; the bar shows what it is doing.
-            (_state.value as? State.Connected)?.takeIf { it.start == "connect" }?.let {
-                showBanner(Banner(computer.fingerprint, "${computer.name}: ${a.now}"))
+            // Connect Only: LuxTunes runs the sync and sends no progress. No file names in the
+            // bar: "Syncing with …" while files come and go, then "Connected to …" again.
+            if ((_state.value as? State.Connected)?.start != "connect") return
+            val syncing = "Syncing with ${computer.name}…"
+            if (_banner.value?.text != syncing) showBanner(Banner(computer.fingerprint, syncing))
+            quietJob?.cancel()
+            quietJob = scope.launch {
+                kotlinx.coroutines.delay(QUIET_BAR_MS)
+                val b = _banner.value
+                if (_state.value is State.Connected && b != null && !b.finished && b.text == syncing) {
+                    showBanner(Banner(computer.fingerprint, "Connected to ${computer.name}", idle = true))
+                }
             }
         }
 
@@ -600,6 +616,7 @@ object WifiSync {
     }
 
     private fun end(fingerprint: String, message: String, failed: Boolean = false) {
+        quietJob?.cancel()
         // A sync was running and ended some other way: say how in the bar, for a moment.
         _banner.value?.let { if (!it.finished) finishBanner(fingerprint, message) }
         // Connect Only: LuxTunes ran a sync, so count it.

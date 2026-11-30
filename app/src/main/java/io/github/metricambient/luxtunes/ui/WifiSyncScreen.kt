@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -21,6 +22,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Computer
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -32,6 +34,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -53,6 +56,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavHostController
@@ -243,7 +249,8 @@ private fun ConnectedPart(s: WifiSync.State.Connected) {
 private class Tab(val title: String, val fields: List<String>, val catalogue: List<String>)
 
 private val TABS = listOf(
-    Tab("Music", listOf("sync_music", "music_mode", "include_music_videos", "autofill", "playlists", "artists", "albums", "genres"),
+    // List buttons right under the choice that shows them ("Selected playlists, artists, …").
+    Tab("Music", listOf("sync_music", "music_mode", "playlists", "artists", "albums", "genres", "include_music_videos", "autofill"),
         listOf("playlists", "artists", "albums", "genres")),
     Tab("Podcasts", listOf("sync_podcasts", "podcasts_auto", "podcasts_rule", "podcasts_scope", "podcast_shows", "podcast_episodes"), listOf("podcasts")),
     Tab("Books", listOf("sync_books", "books_mode", "books"), listOf("books")),
@@ -315,9 +322,13 @@ private fun ChoosingScreen(nav: NavHostController, s: WifiSync.State.Connected, 
     fun change(field: String, value: Any?) { values[field] = value; edits++ }
 
     val tabs = TABS.filter { t -> t.catalogue.any { (catalogue.optJSONArray(it)?.length() ?: 0) > 0 } && t.fields.any { it in fields } }
-    val general = fields.filter { f -> TABS.none { f in it.fields } && values[f] != null }
+    val general = fields.filter { f -> TABS.none { f in it.fields } && f !in STORAGE_FIELDS && values[f] != null }
     var tabIndex by remember { mutableIntStateOf(0) }
     val tab = tabs.getOrNull(tabIndex.coerceIn(0, maxOf(0, tabs.size - 1)))
+    // The list being picked from (a pop-up over the screen), if any.
+    var picking by remember { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
+    val phoneStorages = remember { WifiSync.storages(context).keys.toList() }
 
     Column(Modifier.fillMaxSize()) {
         ScreenTitle(nav, s.computer.name)
@@ -338,7 +349,8 @@ private fun ChoosingScreen(nav: NavHostController, s: WifiSync.State.Connected, 
             }
         }
         LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
-            if (tab != null) tabItems(tab, fields, options, catalogue, values, ::change)
+            item(key = "sync_to") { SyncToRow(request, fields, values, phoneStorages, ::change) }
+            if (tab != null) tabItems(tab, fields, options, catalogue, values, ::change) { picking = it }
             if (general.isNotEmpty()) {
                 item { Heading("Options") }
                 for (f in general) fieldItem(f, options, values, ::change, enabled = true)
@@ -353,6 +365,47 @@ private fun ChoosingScreen(nav: NavHostController, s: WifiSync.State.Connected, 
             OutlinedButton(onClick = { WifiSync.closeChoices() }) { Text("Disconnect", color = Lux.text) }
         }
     }
+    picking?.let { f ->
+        @Suppress("UNCHECKED_CAST")
+        val old = (values[f] as? List<String>).orEmpty()
+        val entries = remember(f, catalogue) { entriesFor(f, catalogue) }
+        ListPicker(label(f), entries, old.toSet(), onDismiss = { picking = null }) { picked ->
+            picking = null
+            // Keep the order LuxTunes had; add new ones in the list's order.
+            val list = old.filter { it in picked } + entries.map { it.key }.filter { it in picked && it !in old }
+            if (list.toSet() != old.toSet()) change(f, list)
+        }
+    }
+}
+
+/** Where the sync goes on the phone: LuxTunes' own settings, sent only if LuxTunes lets the phone change them. */
+private val STORAGE_FIELDS = setOf("android_storage", "android_storage_kind")
+
+/**
+ * Sync To: the phone's internal storage or its SD card. The first storage is the internal
+ * one. Older LuxTunes on the computer cannot take this choice, so the row then only shows where it goes.
+ */
+@Composable
+private fun SyncToRow(request: JSONObject, fields: List<String>, values: Map<String, Any?>, storages: List<String>, change: (String, Any?) -> Unit) {
+    val canChoose = "android_storage" in fields && storages.size > 1
+    val current = (values["android_storage"] as? String)?.takeIf { it in storages }
+        ?: request.optJSONObject("capacity")?.optString("storage")?.ifBlank { null }
+        ?: storages.firstOrNull() ?: "Phone"
+    val note = when {
+        storages.size < 2 -> "No SD card found"
+        !canChoose -> "To choose, update LuxTunes on the computer"
+        else -> null
+    }
+    Column(Modifier.alpha(if (canChoose) 1f else 0.7f)) {
+        ChoiceRow("Sync To", current + (note?.let { " · $it" } ?: "")) {
+            if (!canChoose) return@ChoiceRow
+            Dialogs.show(DialogRequest.Choose("Sync To", storages, storages.indexOf(current)) { i ->
+                change("android_storage", storages[i])
+                if ("android_storage_kind" in fields) change("android_storage_kind", if (i == 0) "internal" else "removable")
+            })
+        }
+    }
+    HorizontalDivider(color = Lux.panel)
 }
 
 /** Used and free space on the phone's storage, and what LuxTunes estimates is left after the sync. */
@@ -408,7 +461,7 @@ private fun size(bytes: Long): String = when {
 /** One tab's settings: its switch first; the rest only while it is on, lists as their mode says. */
 private fun LazyListScope.tabItems(
     tab: Tab, fields: List<String>, options: JSONObject, catalogue: JSONObject,
-    values: Map<String, Any?>, change: (String, Any?) -> Unit,
+    values: Map<String, Any?>, change: (String, Any?) -> Unit, open: (String) -> Unit,
 ) {
     val switch = tab.fields.first()
     val on = if (switch in fields) values[switch] as? Boolean ?: true else true
@@ -417,16 +470,18 @@ private fun LazyListScope.tabItems(
         if (f != switch && !on) continue
         if (values[f] is List<*>) {
             if (!listShown(f, values)) continue
+            // A button under the mode choice; the list opens in a pop-up.
             val entries = entriesFor(f, catalogue)
-            if (entries.isEmpty()) continue
-            item(key = "h:$f") { Heading(label(f)) }
             @Suppress("UNCHECKED_CAST")
             val chosen = (values[f] as List<String>).toSet()
-            items(entries, key = { "$f:" + it.key }) { e ->
-                CheckRow(e.title, e.detail, e.key in chosen) { tick ->
-                    change(f, if (tick) (chosen + e.key).toList() else (chosen - e.key).toList())
-                }
+            val count = entries.count { it.key in chosen }
+            val summary = when {
+                entries.isEmpty() -> "None on the computer"
+                count == 0 -> "None chosen"
+                count == entries.size -> "All ${entries.size} chosen"
+                else -> "$count of ${entries.size} chosen"
             }
+            item(key = "list:$f") { ListButton(label(f), summary, enabled = entries.isNotEmpty()) { open(f) } }
         } else {
             fieldItem(f, options, values, change, enabled = true)
         }
@@ -512,6 +567,60 @@ private fun LazyListScope.fieldItem(field: String, options: JSONObject, values: 
     }
 }
 
+/** A list field's button: its name, how many are chosen, and an arrow. Set in a little, under its mode choice. */
+@Composable
+private fun ListButton(label: String, summary: String, enabled: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().alpha(if (enabled) 1f else 0.5f).clickable(enabled = enabled, onClick = onClick)
+            .padding(start = 32.dp, end = 16.dp, top = 10.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(label, color = Lux.text, fontSize = 17.sp)
+            Text(summary, color = Lux.dim, fontSize = 14.sp)
+        }
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = Lux.icon)
+    }
+}
+
+/**
+ * Picks items from one list (artists, playlists, …) in a full-screen pop-up: search, Select All,
+ * Clear, and ticks. Nothing changes until Done, so LuxTunes is asked for one new estimate.
+ */
+@Composable
+private fun ListPicker(title: String, entries: List<Entry>, chosen: Set<String>, onDismiss: () -> Unit, onDone: (Set<String>) -> Unit) {
+    var picked by remember { mutableStateOf(chosen) }
+    var query by remember { mutableStateOf("") }
+    val shown = remember(query, entries) { entries.filter { matches(query, it.title, it.detail.orEmpty()) } }
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(Modifier.fillMaxSize(), color = Lux.background) {
+            Column(Modifier.fillMaxSize().imePadding()) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = onDismiss) { Text("Cancel", color = Lux.text) }
+                    Text(title, color = Lux.text, fontSize = 20.sp, fontWeight = FontWeight.Medium,
+                        modifier = Modifier.weight(1f), textAlign = TextAlign.Center)
+                    TextButton(onClick = { onDone(picked) }) { Text("Done", color = Lux.accent, fontWeight = FontWeight.Medium) }
+                }
+                if (entries.size > 8) SearchField(query, { query = it })
+                Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val n = entries.count { it.key in picked }
+                    Text("$n of ${entries.size} chosen", color = Lux.dim, fontSize = 14.sp, modifier = Modifier.weight(1f).padding(start = 8.dp))
+                    // Both act on what the search shows.
+                    TextButton(onClick = { picked = picked + shown.map { it.key } }) { Text("Select All", color = Lux.accent) }
+                    TextButton(onClick = { picked = picked - shown.map { it.key }.toSet() }) { Text("Clear", color = Lux.accent) }
+                }
+                HorizontalDivider(color = Lux.panel)
+                LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
+                    items(shown, key = { it.key }) { e ->
+                        CheckRow(e.title, e.detail, e.key in picked) { tick -> picked = if (tick) picked + e.key else picked - e.key }
+                    }
+                    if (shown.isEmpty()) item { Body("Nothing matches.", Modifier.padding(20.dp)) }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun CheckRow(title: String, detail: String?, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(
@@ -555,6 +664,7 @@ fun SyncBar(onOpen: (String) -> Unit, modifier: Modifier = Modifier) {
         Text(bar.text, color = Lux.text, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Spacer(Modifier.height(5.dp))
         when {
+            bar.idle -> LinearProgressIndicator(progress = { 0f }, color = Lux.accent, trackColor = Lux.panel, modifier = Modifier.fillMaxWidth())
             bar.finished -> LinearProgressIndicator(progress = { 1f }, color = Lux.accent, trackColor = Lux.panel, modifier = Modifier.fillMaxWidth())
             bar.total > 0 -> LinearProgressIndicator(
                 progress = { (bar.done.toFloat() / bar.total).coerceIn(0f, 1f) },

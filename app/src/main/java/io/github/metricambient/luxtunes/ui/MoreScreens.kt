@@ -143,6 +143,9 @@ private val HELP: List<Pair<String, String>> = listOf(
         "on in its Preferences → Network.)\n\n" +
         "To sync, open Wi-Fi Sync in the ⋮ menu (or tap the computer in Settings → Wi-Fi Sync):\n" +
         "• Sync Now: choose what to sync here, as on the phone's page in LuxTunes, and tap Sync. " +
+        "With a choice like Selected playlists, artists, albums, and genres, each list has its own " +
+        "button under it: tap Artists (for example) to tick the ones you want, then Done. Sync To " +
+        "picks internal storage or the SD card. " +
         "Questions from the sync show up here, and Cancel Sync stops it safely. When the sync is " +
         "done, the phone disconnects; to sync again, tap Sync Now again.\n" +
         "• Connect Only: the phone shows under DEVICES in LuxTunes, and the sync is run from there.\n\n" +
