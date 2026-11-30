@@ -215,7 +215,7 @@ object WifiSync {
         if ((now is State.Connected && now.computer.fingerprint == fingerprint) ||
             (now is State.Looking && now.computer.fingerprint == fingerprint)) disconnect()
         _setup.value = _setup.value.copy(computers = _setup.value.computers.filter { it.computer.fingerprint != fingerprint })
-        if (fingerprint !in forgotten) forgotten += fingerprint
+        if (fingerprint !in forgotten) forgotten.add(fingerprint)
         save(context)
         if (folder != null) runCatching { writePhoneFile(context, folder, ensureKey()) }
     }
@@ -234,8 +234,14 @@ object WifiSync {
             if (forgotten.removeAll { found == null || found.fingerprint != it }) changed = true
             val last = lastFileFingerprint
             if (!file.exists() && last != null) {
-                // The computer whose file it was unticked this phone: forget it here too.
-                _setup.value = _setup.value.copy(computers = _setup.value.computers.filter { it.computer.fingerprint != last })
+                // The computer whose file it was unticked (or forgot) this phone: forget it here
+                // too, and Wi-Fi Sync goes off, with a note.
+                val gone = _setup.value.find(last)
+                if (gone != null) {
+                    _setup.value = Setup(false, _setup.value.computers.filter { it.computer.fingerprint != last })
+                    _news.value = "Wi-Fi sync is off: \u201c${gone.computer.name}\u201d no longer syncs with this phone over Wi-Fi. " +
+                        "To turn it on again, tick \u201cSync this phone over Wi-Fi\u201d in LuxTunes and sync by cable."
+                }
                 lastFileFingerprint = null
                 changed = true
             }
@@ -436,14 +442,14 @@ object WifiSync {
                 phone = p
                 p.serve()
                 // Done (the phone closes the connection after a sync), or LuxTunes said goodbye.
-                end(fingerprint, host.result ?: "“${computer.name}” ended the connection.")
+                end(fingerprint, host.result ?: closing ?: "“${computer.name}” ended the connection.")
             } catch (e: NotSetUp) {
                 end(fingerprint, "Wi-Fi sync was not ready on this phone. Try again.", failed = true)
             } catch (e: NotFound) {
                 end(fingerprint, "Could not find “${computer.name}” on this network. Check that LuxTunes is open on it, with Wi-Fi sync turned on in Preferences → Network.", failed = true)
             } catch (e: RefusedByComputer) {
                 end(fingerprint, if (e.reason == "protocol")
-                    "LuxTunes on “${computer.name}” and this app use different versions of Wi-Fi sync. Update LuxTunes or this app, then try again."
+                    "LuxTunes on “${computer.name}” and this app need to be the same version of Wi-Fi sync. Update both."
                 else notAccepted(computer), failed = true)
             } catch (e: Exception) {
                 Log.i(TAG, "Wi-Fi sync ended: $e")
@@ -483,11 +489,10 @@ object WifiSync {
         runCatching { socket?.close() }
     }
 
-    /** Cancel Sync: LuxTunes is told at its next request, finishes the step it is in, and sends done. */
+    /** Cancel Sync: LuxTunes is told in the answer to its next "progress", finishes the step it is in, and sends done. */
     fun cancelSync() {
         val p = phone ?: return
         p.cancelling = true
-        pendingQuestion?.complete(null)
         _banner.value?.let { if (!it.finished) showBanner(it.copy(text = "Cancelling…", done = 0, total = 0)) }
         (_state.value as? State.Connected)?.let { s ->
             (s.phase as? Phase.Syncing)?.let { _state.value = s.copy(phase = it.copy(cancelling = true)) }
@@ -499,6 +504,12 @@ object WifiSync {
         val pending = pendingChoices
         if (pending != null && !pending.isDone) pending.complete(answer)
         else queuedChoice = answer           // between two "choices" (an estimate under way): for the next one
+    }
+
+    /** Disconnect while choosing: LuxTunes is told ("close") and says goodbye. */
+    fun closeChoices() {
+        closing = "Disconnected."
+        answerChoices(JSONObject().put("action", "close"))
     }
 
     /** The person's answer to "ask" (the chosen key). */

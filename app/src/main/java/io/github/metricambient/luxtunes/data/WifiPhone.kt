@@ -158,7 +158,10 @@ class WifiComputer(
         private fun mask(bits: Int): Long = if (bits == 0) 0L else (0xFFFFFFFFL shl (32 - bits)) and 0xFFFFFFFFL
 
         /** The address is inside the range ("192.0.2.10" in "192.0.2.0/24"). */
-        fun inRange(address: String, cidr: String): Boolean = inRange(ipv4(address) ?: return false, cidr)
+        fun inRange(address: String, cidr: String): Boolean {
+            val bytes = ipv4(address) ?: return false
+            return inRange(bytes, cidr)
+        }
 
         fun inRange(address: ByteArray, cidr: String): Boolean {
             val (base, bits) = range(cidr) ?: return false
@@ -247,24 +250,25 @@ class WifiPhone(
     /**
      * The person's side of a sync started on the phone. The answers may take as long as the
      * person likes (the calls block this connection's thread). An answer of null means the
-     * sync was cancelled: the computer is told so.
+     * person closed the question without choosing: its default is answered.
      */
     interface Host {
         fun activity(a: Activity) {}
-        /** A "progress" notice from the computer. */
-        fun progress(notice: JSONObject) {}
+        /** A "progress" request from the computer (answered right after; with Cancel Sync tapped, with "cancel"). */
+        fun progress(request: JSONObject) {}
         /** What to sync ("choices"): the answer's fields ("action", "settings"), or null to close. */
         fun choices(request: JSONObject): JSONObject? = JSONObject().put("action", "close")
-        /** A question ("ask"): the chosen key, or null for cancelled. */
+        /** A question ("ask"): the chosen key, or null for its default. */
         fun ask(request: JSONObject): String? = request.optString("default")
         /** The sync ended ("done"). True: the phone then closes the connection (it is answered first). */
         fun done(request: JSONObject): Boolean = false
     }
 
-    /** Cancel Sync: the next answer to the computer says "cancelled" (LuxTunes then winds down and sends done). */
+    /**
+     * Cancel Sync: every "progress" is answered with "cancel" from now on. LuxTunes then
+     * finishes the step it is in and sends done.
+     */
     @Volatile var cancelling = false
-
-    private class Cancelled : Exception("cancelled")
 
     private val input = DataInputStream(input)
     private val output = DataOutputStream(output)
@@ -280,8 +284,6 @@ class WifiPhone(
     fun serve() {
         while (true) {
             val request = WifiFrames.readJson(input)
-            // A notice: no answer.
-            if (request.optString("type") == "progress") { host.progress(request); continue }
             val op = request.optString("op")
             if (op == "bye") return
             val id = request.opt("id")
@@ -298,10 +300,14 @@ class WifiPhone(
                         val reply = host.choices(request) ?: JSONObject().put("action", "close")
                         answer(id, reply.put("ok", true))
                     }
+                    "progress" -> {
+                        host.progress(request)
+                        val reply = JSONObject().put("ok", true)
+                        if (cancelling) reply.put("cancel", true)
+                        answer(id, reply)
+                    }
                     "ask" -> {
-                        cancelledNow()
-                        val choice = host.ask(request) ?: throw Cancelled()
-                        cancelledNow()
+                        val choice = host.ask(request) ?: request.optString("default")
                         answer(id, JSONObject().put("ok", true).put("choice", choice))
                     }
                     "done" -> {
@@ -314,9 +320,6 @@ class WifiPhone(
                 }
             } catch (r: Refusal) {
                 answer(id, JSONObject().put("ok", false).put("error", r.error).put("message", r.message))
-            } catch (c: Cancelled) {
-                cancelling = false
-                answer(id, JSONObject().put("ok", false).put("error", "cancelled").put("message", "Cancelled on the phone."))
             }
         }
     }
@@ -328,8 +331,7 @@ class WifiPhone(
 
     private fun report(now: String) = host.activity(Activity(received, receivedBytes, sent, removed, now))
 
-    /** Cancel Sync was tapped: this answer is the one that says so. */
-    private fun cancelledNow() { if (cancelling) throw Cancelled() }
+
 
     // ---- Paths: only inside a storage's LuxTunes folder ------------------------------------
 
@@ -369,7 +371,6 @@ class WifiPhone(
     // ---- The requests -------------------------------------------------------------------------
 
     private fun list(request: JSONObject, id: Any?) {
-        cancelledNow()
         val path = request.opt("path")
         val folder = resolve(path, storageOk = true)
         if (!folder.isDirectory) throw Refusal("missing", "There is no such folder.")
@@ -386,7 +387,6 @@ class WifiPhone(
     }
 
     private fun info(request: JSONObject, id: Any?) {
-        cancelledNow()
         val file = resolve(request.opt("path"))
         if (!file.exists()) throw Refusal("missing", "It is not there.")
         val isFolder = file.isDirectory
@@ -395,7 +395,6 @@ class WifiPhone(
     }
 
     private fun read(request: JSONObject, id: Any?) {
-        cancelledNow()
         val file = resolve(request.opt("path"))
         if (!file.isFile) throw Refusal("missing", "There is no such file.")
         val stream = try { FileInputStream(file) } catch (e: IOException) { throw Refusal("io", e.message ?: "The file could not be opened.") }
@@ -469,9 +468,8 @@ class WifiPhone(
         } finally {
             try { out?.close() } catch (e: IOException) { if (problem == null) problem = Refusal("io", e.message ?: "The file could not be saved.") }
             // A connection that broke halfway leaves nothing behind.
-            if (got < size || problem != null || cancelling) part?.delete()
+            if (got < size || problem != null) part?.delete()
         }
-        if (cancelling) { part?.delete(); throw Cancelled() }   // read to the end, then not kept
         problem?.let { throw it }
         if (!part!!.renameTo(target!!)) {
             part.delete()
@@ -488,7 +486,6 @@ class WifiPhone(
             Refusal("full", "There is no room left on the phone.") else null
 
     private fun mkdir(request: JSONObject, id: Any?) {
-        cancelledNow()
         val folder = resolve(request.opt("path"))
         if (folder.exists()) throw Refusal("exists", "${folder.name} is already there.")
         if (!(folder.parentFile?.isDirectory ?: false)) throw Refusal("missing", "The folder for it is not there.")
@@ -498,7 +495,6 @@ class WifiPhone(
 
     /** Files, and folders when empty. A path that isn't there counts as removed. */
     private fun remove(request: JSONObject, id: Any?) {
-        cancelledNow()
         val paths = request.optJSONArray("paths") ?: JSONArray()
         val failed = JSONObject()
         for (i in 0 until paths.length()) {
@@ -517,7 +513,6 @@ class WifiPhone(
     }
 
     private fun usage(request: JSONObject, id: Any?) {
-        cancelledNow()
         val name = request.optString("storage")
         val root = storages[name] ?: throw Refusal("missing", "There is no storage named $name.")
         answer(id, JSONObject().put("ok", true).put("capacity", root.totalSpace).put("free", root.usableSpace))

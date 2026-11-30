@@ -104,7 +104,8 @@ class WifiSyncService : Service() {
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setSilent(true)
-            .addAction(0, "Cancel", cancel)
+            // Cancel during a sync; otherwise Disconnect.
+            .addAction(0, if (s is WifiSync.State.Connected && s.phase is WifiSync.Phase.Syncing) "Cancel" else "Disconnect", cancel)
         when (s) {
             is WifiSync.State.Looking -> b.setContentTitle("Looking for ${s.computer.name}…").setProgress(0, 0, true)
             is WifiSync.State.Connected -> {

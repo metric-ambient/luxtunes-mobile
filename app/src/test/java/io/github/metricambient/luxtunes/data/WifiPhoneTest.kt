@@ -237,7 +237,7 @@ class WifiPhoneTest {
         val b = PipedOutputStream(); val bIn = PipedInputStream(b, 1 shl 20)
         val out = DataOutputStream(a); val back = DataInputStream(bIn)
         val host = object : WifiPhone.Host {
-            override fun progress(notice: JSONObject) { asked += "progress:" + notice.getString("text") }
+            override fun progress(request: JSONObject) { asked += "progress:" + request.getString("text") }
             override fun choices(request: JSONObject): JSONObject =
                 JSONObject().put("action", "sync").put("settings", request.getJSONObject("settings").put("sync_music", false))
             override fun ask(request: JSONObject): String { asked += "ask"; return "keep" }
@@ -251,20 +251,22 @@ class WifiPhoneTest {
         assertEquals("sync", chosen.getString("action"))
         assertFalse(chosen.getJSONObject("settings").getBoolean("sync_music"))
 
-        WifiFrames.writeJson(out, JSONObject().put("type", "progress").put("step", "copying").put("text", "Copying 1 of 2 songs"))
-        WifiFrames.writeJson(out, JSONObject().put("id", 2).put("op", "ask").put("default", "keep")
+        WifiFrames.writeJson(out, JSONObject().put("id", 2).put("op", "progress").put("text", "Copying 1 of 2 songs").put("done", 1).put("total", 2))
+        val going = WifiFrames.readJson(back)
+        assertTrue(going.getBoolean("ok") && !going.has("cancel"))
+        WifiFrames.writeJson(out, JSONObject().put("id", 3).put("op", "ask").put("default", "keep")
             .put("choices", JSONArray().put(JSONArray(listOf("keep", "Keep", "normal")))))
         assertEquals("keep", WifiFrames.readJson(back).getString("choice"))
-        // Cancel Sync: the next answer says so, once.
+        // Cancel Sync: the next "progress" is answered with "cancel"; other requests as usual.
         phone2.cancelling = true
-        val cancelled = run { WifiFrames.writeJson(out, JSONObject().put("id", 3).put("op", "info").put("path", path("LuxTunes"))); WifiFrames.readJson(back) }
-        assertEquals("cancelled", cancelled.getString("error"))
         WifiFrames.writeJson(out, JSONObject().put("id", 4).put("op", "info").put("path", path("LuxTunes")))
         assertTrue(WifiFrames.readJson(back).getBoolean("ok"))
-        WifiFrames.writeJson(out, JSONObject().put("id", 5).put("op", "done").put("added", 2).put("removed", 0))
+        WifiFrames.writeJson(out, JSONObject().put("id", 5).put("op", "progress").put("text", "Copying 2 of 2 songs"))
+        assertTrue(WifiFrames.readJson(back).getBoolean("cancel"))
+        WifiFrames.writeJson(out, JSONObject().put("id", 6).put("op", "done").put("added", 2).put("removed", 0))
         assertTrue(WifiFrames.readJson(back).getBoolean("ok"))
         WifiFrames.writeJson(out, JSONObject().put("id", 0).put("op", "bye"))
         t.join(2000)
-        assertEquals(listOf("progress:Copying 1 of 2 songs", "ask", "done:2"), asked)
+        assertEquals(listOf("progress:Copying 1 of 2 songs", "ask", "progress:Copying 2 of 2 songs", "done:2"), asked)
     }
 }

@@ -345,8 +345,12 @@ private fun ChoosingScreen(nav: NavHostController, s: WifiSync.State.Connected, 
             }
         }
         Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            AccentButton("Sync") { WifiSync.answerChoices(JSONObject().put("action", "sync").put("settings", settingsJson())) }
-            OutlinedButton(onClick = { WifiSync.disconnect() }) { Text("Disconnect", color = Lux.text) }
+            // Not while the choices are too much to fit (or a new estimate is still being worked out).
+            val tooBig = request.optJSONObject("estimate")?.optBoolean("too_big") ?: false
+            AccentButton("Sync", enabled = !tooBig && (edits == 0 || edits == sentEdits)) {
+                WifiSync.answerChoices(JSONObject().put("action", "sync").put("settings", settingsJson()))
+            }
+            OutlinedButton(onClick = { WifiSync.closeChoices() }) { Text("Disconnect", color = Lux.text) }
         }
     }
 }
@@ -357,24 +361,41 @@ private fun CapacityBar(request: JSONObject, waiting: Boolean) {
     val cap = request.optJSONObject("capacity") ?: JSONObject()
     val est = request.optJSONObject("estimate") ?: JSONObject()
     val total = cap.optLong("capacity", 0L)
-    val free = cap.optLong("free", 0L)
-    val after = if (est.has("after_free")) est.optLong("after_free") else free
+    // LuxTunes' estimate, in the same parts as its capacity bar: audio, video, other, free.
+    val audio = est.optLong("audio", 0L)
+    val video = est.optLong("video", 0L)
+    val other = est.optLong("other", 0L)
+    val free = if (est.has("free")) est.optLong("free") else cap.optLong("free", 0L)
     val tooBig = est.optBoolean("too_big")
+    val missing = est.optInt("missing", 0)
     Column(Modifier.padding(horizontal = 20.dp, vertical = 6.dp)) {
         if (total > 0) {
-            val used = (total - after).coerceIn(0L, total)
-            Box(Modifier.fillMaxWidth().height(14.dp).clip(RoundedCornerShape(7.dp)).background(Lux.panel)) {
-                Box(Modifier.fillMaxWidth((used.toFloat() / total).coerceIn(0f, 1f)).fillMaxHeight().background(if (tooBig) Warning else Lux.accent))
+            Row(Modifier.fillMaxWidth().height(14.dp).clip(RoundedCornerShape(7.dp)).background(Lux.panel)) {
+                for ((part, color) in listOf(audio to Lux.accent, video to Lux.accent.copy(alpha = 0.6f), other to Lux.dim)) {
+                    val share = (part.toFloat() / total).coerceIn(0f, 1f)
+                    if (share > 0f) Box(Modifier.weight(share).fillMaxHeight().background(if (tooBig) Warning else color))
+                }
+                val rest = (1f - (audio + video + other).toFloat() / total).coerceIn(0f, 1f)
+                if (rest > 0f) Spacer(Modifier.weight(rest))
             }
         }
+        val counts = listOfNotNull(
+            est.optInt("songs", 0).takeIf { it > 0 }?.let { plural(it, "song") },
+            est.optInt("movies", 0).takeIf { it > 0 }?.let { plural(it, "movie") },
+            est.optInt("episodes", 0).takeIf { it > 0 }?.let { plural(it, "episode") },
+            est.optInt("podcasts", 0).takeIf { it > 0 }?.let { plural(it, "podcast episode") },
+            est.optInt("books", 0).takeIf { it > 0 }?.let { plural(it, "book") },
+        ).joinToString(" · ")
         Text(
             when {
                 waiting -> "Working out the space…"
-                tooBig -> "Too much to fit: ${size(-after.coerceAtMost(0L))} more than there is room for. Choose less."
-                else -> "${size(after)} free after the sync" + (cap.optString("storage").ifBlank { null }?.let { " ($it)" } ?: "")
+                tooBig -> "Too much to fit on the phone. Choose less to sync."
+                else -> "${size(maxOf(0L, free))} free after the sync" + (cap.optString("storage").ifBlank { null }?.let { " ($it)" } ?: "")
             },
             color = if (tooBig && !waiting) Warning else Lux.dim, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp),
         )
+        if (counts.isNotEmpty()) Text(counts, color = Lux.dim, fontSize = 13.sp)
+        if (missing > 0) Text("${plural(missing, "item")} cannot be found on the computer.", color = Lux.dim, fontSize = 13.sp)
     }
 }
 
@@ -427,40 +448,50 @@ private class Entry(val key: String, val title: String, val detail: String?)
 
 /** The catalogue items a list field picks from: their keys (as LuxTunes saves them) and names. */
 private fun entriesFor(field: String, catalogue: JSONObject): List<Entry> {
-    fun list(name: String): List<JSONObject> = catalogue.optJSONArray(name)?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) } }.orEmpty()
-    fun detail(o: JSONObject): String? {
-        val count = o.optInt("count", -1)
-        val bytes = o.optLong("bytes", -1L)
+    // Each catalogue item is an object, or just a name (artists, genres).
+    fun list(name: String): List<Any> = catalogue.optJSONArray(name)?.let { a -> (0 until a.length()).mapNotNull { a.opt(it) } }.orEmpty()
+    fun text(o: Any, key: String): String? = (o as? JSONObject)?.optString(key)?.ifBlank { null }
+    fun detail(o: Any): String? {
+        val j = o as? JSONObject ?: return null
+        val count = j.optInt("count", -1)
+        val bytes = j.optLong("bytes", -1L)
+        val minutes = j.optInt("minutes", -1)
+        val season = j.optInt("season", -1)
+        val episode = j.optInt("episode", -1)
         return listOfNotNull(
-            o.optString("artist").ifBlank { null } ?: o.optString("author").ifBlank { null },
-            o.optString("date").ifBlank { null },
+            text(o, "artist") ?: text(o, "author"),
+            if (season > 0 && episode > 0) "Season $season, episode $episode" else null,
+            text(o, "date"),
+            if (minutes > 0) "$minutes min" else null,
             if (count >= 0) plural(count, "item") else null,
             if (bytes >= 0) size(bytes) else null,
+            if (j.optBoolean("played", true)) null else "Not played",
         ).joinToString(" · ").ifBlank { null }
     }
-    fun keyOf(o: JSONObject, prefer: String): String =
-        o.optString(prefer).ifBlank { null } ?: o.optString("key").ifBlank { null } ?: o.optString("id").ifBlank { null } ?: o.optString("name")
-    fun titleOf(o: JSONObject): String =
-        o.optString("title").ifBlank { null } ?: o.optString("album").ifBlank { null } ?: o.optString("name")
+    fun keyOf(o: Any, prefer: String): String =
+        if (o is String) o else text(o, prefer) ?: text(o, "key") ?: text(o, "id") ?: text(o, "name").orEmpty()
+    fun titleOf(o: Any): String =
+        if (o is String) o else text(o, "name") ?: text(o, "title") ?: text(o, "album") ?: keyOf(o, "key")
     fun episodes(group: String): List<Entry> = list(group).flatMap { show ->
-        val a = show.optJSONArray("episodes") ?: JSONArray()
+        val a = (show as? JSONObject)?.optJSONArray("episodes") ?: JSONArray()
         (0 until a.length()).mapNotNull { a.optJSONObject(it) }.map { ep ->
-            Entry(keyOf(ep, "id"), titleOf(ep), listOfNotNull(show.optString("name").ifBlank { null }, detail(ep)).joinToString(" · "))
+            Entry(keyOf(ep, "id"), titleOf(ep), listOfNotNull(text(show, "name"), detail(ep)).joinToString(" · "))
         }
     }
+    fun plain(name: String, prefer: String) = list(name).map { Entry(keyOf(it, prefer), titleOf(it), detail(it)) }
     return when (field) {
-        "playlists" -> list("playlists").map { Entry(keyOf(it, "id"), titleOf(it), detail(it)) }
-        "artists" -> list("artists").map { Entry(keyOf(it, "name"), titleOf(it), detail(it)) }
-        "albums" -> list("albums").map { Entry(keyOf(it, "key"), titleOf(it), detail(it)) }
-        "genres" -> list("genres").map { Entry(keyOf(it, "name"), titleOf(it), detail(it)) }
-        "podcast_shows" -> list("podcasts").map { Entry(keyOf(it, "name"), titleOf(it), detail(it)) }
+        "playlists" -> plain("playlists", "id")
+        "artists" -> plain("artists", "name")
+        "albums" -> plain("albums", "key")
+        "genres" -> plain("genres", "name")
+        "podcast_shows" -> plain("podcasts", "name")
         "podcast_episodes" -> episodes("podcasts")
-        "books" -> list("books").map { Entry(keyOf(it, "key"), titleOf(it), detail(it)) }
-        "movies" -> list("movies").map { Entry(keyOf(it, "id"), titleOf(it), detail(it)) }
-        "tv_shows" -> list("tv").map { Entry(keyOf(it, "name"), titleOf(it), detail(it)) }
+        "books" -> plain("books", "key")
+        "movies" -> plain("movies", "id")
+        "tv_shows" -> plain("tv", "key")
         "tv_episodes" -> episodes("tv")
         else -> emptyList()
-    }.distinctBy { it.key }
+    }.filter { it.key.isNotEmpty() }.distinctBy { it.key }
 }
 
 /** A switch, or a choice from LuxTunes' list of values (with its labels). Other kinds are kept as they are. */
@@ -584,8 +615,8 @@ fun WifiSyncDialogs() {
 // ---- Small pieces -------------------------------------------------------------------------------
 
 @Composable
-private fun AccentButton(label: String, onClick: () -> Unit) {
-    Button(onClick = onClick, colors = ButtonDefaults.buttonColors(containerColor = Lux.accent, contentColor = Lux.onAccent)) { Text(label) }
+private fun AccentButton(label: String, enabled: Boolean = true, onClick: () -> Unit) {
+    Button(onClick = onClick, enabled = enabled, colors = ButtonDefaults.buttonColors(containerColor = Lux.accent, contentColor = Lux.onAccent)) { Text(label) }
 }
 
 @Composable
