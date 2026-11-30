@@ -137,17 +137,23 @@ private val HELP: List<Pair<String, String>> = listOf(
         "the library a new name, which goes to LuxTunes at the next sync too.",
     "Syncing over Wi-Fi" to
         "With the phone and the computer on the same network, you can sync without a cable " +
-        "(Android 10 or newer). They're paired once, by cable:\n\n" +
-        "1. Open Settings → Library & Sync → Sync over Wi-Fi… and tap Turn On Wi-Fi Sync.\n" +
-        "2. Connect the phone by USB. In LuxTunes, tick \u201cSync this phone over Wi-Fi\u201d on the " +
-        "phone's Summary, and sync. The computer's name then shows on the Sync over Wi-Fi screen.\n\n" +
-        "To sync over Wi-Fi after that: in LuxTunes, choose Devices → Network Device → Search for " +
-        "Phone, then tap Connect on the phone, and sync as you would over USB. Keep the app on " +
-        "screen until it finishes; the screen stays on meanwhile.\n\n" +
-        "The connection ends when LuxTunes is done, when you tap Disconnect, when the app goes to " +
-        "the background, or when the phone leaves the Wi-Fi network. If the computer's address " +
-        "changes (a new network, say), sync once by cable to update it. Turning Wi-Fi sync off " +
-        "forgets the computer.",
+        "(Android 10 or newer). They're paired once, by cable: in LuxTunes, tick \u201cSync this " +
+        "phone over Wi-Fi\u201d on the phone's Summary and sync. Wi-Fi Sync then turns on here by " +
+        "itself, and the computer shows in Settings → Wi-Fi Sync. (LuxTunes needs Wi-Fi sync turned " +
+        "on in its Preferences → Network.)\n\n" +
+        "To sync, open Wi-Fi Sync in the ⋮ menu (or tap the computer in Settings → Wi-Fi Sync):\n" +
+        "• Sync Now: choose what to sync here, as on the phone's page in LuxTunes, and tap Sync. " +
+        "Questions from the sync show up here, and Cancel Sync stops it safely. When the sync is " +
+        "done, the phone disconnects; to sync again, tap Sync Now again.\n" +
+        "• Connect Only: the phone shows under DEVICES in LuxTunes, and the sync is run from there.\n\n" +
+        "While it runs, a bar above the floating player (and in Now Playing) shows the progress; tap " +
+        "it to open the sync screen. When the sync is done, the bar shows the result for a few seconds.\n\n" +
+        "The sync goes on with the screen off or in another app; the notification shows it. You can " +
+        "keep listening meanwhile: plays and ratings are kept, and the library updates when the sync " +
+        "is done.\n\n" +
+        "The phone only connects from the network it was paired on. If the computer's address or the " +
+        "network changes, sync once by cable. Forget This Computer (in a computer's menu) stops it " +
+        "from ever syncing with this phone over Wi-Fi.",
     "Playing music" to
         "Tap a song to play it (Settings → Tabs & Browsing → Default Song Action decides what plays: the " +
         "list from that song, just that song, or the list shuffled).\n\n" +

@@ -100,6 +100,8 @@ import io.github.metricambient.luxtunes.data.Playlist
 import io.github.metricambient.luxtunes.data.SongSort
 import io.github.metricambient.luxtunes.data.Track
 import io.github.metricambient.luxtunes.data.sortText
+import io.github.metricambient.luxtunes.data.WifiSync
+import androidx.compose.material.icons.filled.Wifi
 
 // ---- Sorting ------------------------------------------------------------------------------
 
@@ -219,11 +221,17 @@ fun HomeScreen(nav: NavHostController) {
     }
 
     val sleep = sleepTimerMenu().map { (label, action) -> MoreItem(label, Icons.Filled.Bedtime, action) }
+    // Wi-Fi Sync, while it is on: one paired computer opens its sync screen, more open the list.
+    val wifi by WifiSync.setup.collectAsState()
+    val wifiItem = if (!wifi.on) emptyList() else listOf(MoreItem("Wi-Fi Sync", Icons.Filled.Wifi) {
+        nav.go(wifi.computers.singleOrNull()?.let { Routes.wifiSync(it.computer.fingerprint) } ?: Routes.SETTINGS_WIFI)
+    })
     val more = listOf(
         MoreItem("Search", Icons.Filled.Search) { nav.go(Routes.SEARCH) },
         MoreItem("Radio Mix", LuxIcons.RadioMix) { nav.go(Routes.RADIO) },
     ) + sleep + listOf(
         MoreItem("Add Folder to Library…", Icons.Filled.CreateNewFolder) { AddFolder.show() },
+    ) + wifiItem + listOf(
         MoreItem("Rescan Device", Icons.Filled.Sync) { Notice.show("Looking for a new sync…"); app.repository.refreshAsync() },
         MoreItem("Change Theme", Icons.Filled.Palette) { nav.go(Routes.SETTINGS_THEME) },
         MoreItem("Check for Updates", Icons.Filled.SystemUpdate) { UpdateCheck.start() },

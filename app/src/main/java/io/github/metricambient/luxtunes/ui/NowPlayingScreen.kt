@@ -294,6 +294,7 @@ fun NowPlayingScreen(nav: NavHostController) {
                             SideEffect { sideRoom = room }
                             if (overlay && room) ratingBar(Modifier.fillMaxWidth())
                         }
+                        WifiSyncBar(nav)
                         controls()
                         seekBar()
                         Spacer(Modifier.height(8.dp))
@@ -325,12 +326,19 @@ fun NowPlayingScreen(nav: NavHostController) {
                 }
             }
             Spacer(Modifier.height(8.dp))
+            WifiSyncBar(nav)
             controls()
             seekBar()
             Spacer(Modifier.height(16.dp))
             bottomBar()
         }
     }
+}
+
+/** A Wi-Fi sync running: its bar, between the rating and the controls. Tapping it opens the sync screen. */
+@Composable
+private fun WifiSyncBar(nav: NavHostController) {
+    SyncBar({ fp -> nav.goFromNowPlaying(Routes.wifiSync(fp)) }, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp))
 }
 
 /** Shuffle or repeat: in the accent color with a dot under it when on. */

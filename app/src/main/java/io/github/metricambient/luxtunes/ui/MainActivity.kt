@@ -83,8 +83,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         (application as LuxTunesApp).player.release()
-        // Wi-Fi sync only runs while the app is on screen.
-        if (!isChangingConfigurations) WifiSync.disconnect("The app went to the background, so the connection to the computer ended.")
         super.onStop()
     }
 }
@@ -108,6 +106,8 @@ object Routes {
     const val SETTINGS_HELP = "settings/help"
     const val SETTINGS_LICENSES = "settings/licenses"
     const val SETTINGS_WIFI = "settings/wifi"
+    /** A paired computer's Wi-Fi sync screen (by its certificate's fingerprint). */
+    fun wifiSync(fingerprint: String) = "wifi/$fingerprint"
     fun album(key: String) = "album/${Uri.encode(key)}"
     /** An album artist's page. */
     fun artist(name: String) = group("artist", name)
@@ -186,6 +186,7 @@ private fun Root() {
         AddFolderHost()
         NoticeHost()
         BusyHost()
+        WifiSyncDialogs()
     }
 }
 
@@ -210,7 +211,11 @@ private fun MainScreens() {
     // The floating player sits over the bottom of the screen, above its bottom bar if it
     // has one; lists leave room for it at their end.
     Box(Modifier.fillMaxSize()) {
-        CompositionLocalProvider(LocalMiniSpace provides if (showMini && wantMini) 80.dp else 0.dp) {
+        // The floating sync bar (a Wi-Fi sync running, or just done) sits above the floating player.
+        val syncing by WifiSync.banner.collectAsState()
+        val barShown = syncing != null && route != Routes.NOW && route != Routes.VIDEO
+        val space = (if (showMini && wantMini) 80.dp else 0.dp) + (if (barShown) SYNC_BAR + 8.dp else 0.dp)
+        CompositionLocalProvider(LocalMiniSpace provides space) {
             NavHost(
                 nav,
                 startDestination = Routes.HOME,
@@ -257,7 +262,10 @@ private fun MainScreens() {
                 screen(nav, Routes.SETTINGS_PLAYBACK) { PlaybackSettingsScreen(nav) }
                 screen(nav, Routes.SETTINGS_HELP) { HelpScreen(nav) }
                 screen(nav, Routes.SETTINGS_LICENSES) { LicensesScreen(nav) }
-                screen(nav, Routes.SETTINGS_WIFI) { WifiSyncScreen(nav) }
+                screen(nav, Routes.SETTINGS_WIFI) { WifiSettingsScreen(nav) }
+                screen(nav, "wifi/{fp}", listOf(navArgument("fp") { type = NavType.StringType })) {
+                    WifiComputerScreen(nav, it.arguments?.getString("fp").orEmpty())
+                }
                 screen(nav, Routes.SEARCH) { SearchScreen(nav) }
                 screen(nav, Routes.QUEUE) { QueueScreen(nav) }
                 screen(nav, Routes.RADIO) { RadioScreen(nav) }
@@ -281,6 +289,13 @@ private fun MainScreens() {
         if (mini) FloatingPlayer(
             nav, entry?.id,
             Modifier.align(Alignment.BottomCenter).padding(start = 10.dp, end = 10.dp, bottom = miniLift(route) + 10.dp),
+        )
+        if (barShown) SyncBar(
+            { fp -> nav.go(Routes.wifiSync(fp)) },
+            Modifier.align(Alignment.BottomCenter).padding(
+                start = 10.dp, end = 10.dp,
+                bottom = if (mini) miniLift(route) + 10.dp + 62.dp + 8.dp else miniLift(route) + 16.dp,
+            ),
         )
         MorphOverlay()
     }

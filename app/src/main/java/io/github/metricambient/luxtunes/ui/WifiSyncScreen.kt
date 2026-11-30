@@ -1,175 +1,587 @@
 package io.github.metricambient.luxtunes.ui
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Computer
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavHostController
-import io.github.metricambient.luxtunes.data.LuxFolder
-import io.github.metricambient.luxtunes.data.StorageChoice
 import io.github.metricambient.luxtunes.data.WifiSync
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
+import org.json.JSONArray
+import org.json.JSONObject
 
-/**
- * Settings → Library & Sync → Sync over Wi-Fi: turning it on, pairing with the computer
- * (by syncing once by cable), connecting, and the connection while LuxTunes syncs.
+/*
+ * Wi-Fi sync's screens: Settings → Wi-Fi Sync (the switch and the paired computers), each
+ * computer's sync screen (modeled on LuxTunes' device page), and the dialogs a sync can
+ * bring up anywhere in the app (its questions, and the note after a new pairing).
  */
+
+private val Warning = Color(0xFFE5484D)          // destructive choices
+
+// ---- Settings → Wi-Fi Sync ------------------------------------------------------------------------
+
 @Composable
-fun WifiSyncScreen(nav: NavHostController) {
-    val app = app()
+fun WifiSettingsScreen(nav: NavHostController) {
     val context = LocalContext.current
+    val app = app()
     val scope = rememberCoroutineScope()
     val setup by WifiSync.setup.collectAsState()
-    val state by WifiSync.state.collectAsState()
-    val library by app.repository.state.collectAsState()
-    var askOff by remember { mutableStateOf(false) }
-    var problem by remember { mutableStateOf<String?>(null) }
-    val busy = state is WifiSync.State.Connecting || state is WifiSync.State.Connected
-    // The screen stays on while connected: the phone going to sleep would end the sync.
-    val view = LocalView.current
-    DisposableEffect(busy) {
-        view.keepScreenOn = busy
-        onDispose { view.keepScreenOn = false }
-    }
-
-    fun turnOn() {
-        // The LuxTunes folder LuxTunes syncs to (or, before the first sync, where it will).
-        val folder = library.folder ?: run {
-            val roots = LuxFolder.storageRoots(context)
-            val root = if (app.prefs.current.storage == StorageChoice.REMOVABLE) roots.getOrNull(1) ?: roots.first() else roots.first()
-            File(root, LuxFolder.FOLDER)
-        }
-        scope.launch {
-            problem = try {
-                withContext(Dispatchers.IO) { WifiSync.turnOn(context, folder) }
-                app.repository.refreshAsync()       // a computer file already there is picked up
-                null
-            } catch (e: Exception) {
-                "Wi-Fi sync could not be turned on (${e.message ?: e.javaClass.simpleName})."
-            }
-        }
-    }
-
+    var forgetting by remember { mutableStateOf<WifiSync.Paired?>(null) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        ScreenTitle(nav, "Sync over Wi-Fi")
-        Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            problem?.let { Message(it, Lux.accent) }
-            val computer = setup.computer
-            when {
-                !WifiSync.supported -> Body("Wi-Fi sync needs Android 10 or newer. You can still sync with a USB cable.")
-
-                !setup.on -> {
-                    Body("Sync with LuxTunes on your computer without a cable, when the phone and the computer are on the same network.")
-                    Body("First, the phone and the computer are paired once, over the USB cable. After that, only that computer can sync with this phone over Wi-Fi, and only when you tap Connect here.", dim = true)
-                    AccentButton("Turn On Wi-Fi Sync") { turnOn() }
-                }
-
-                busy || state is WifiSync.State.Idle && computer != null -> when (val s = state) {
-                    is WifiSync.State.Connecting -> {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            CircularProgressIndicator(color = Lux.accent, strokeWidth = 3.dp, modifier = Modifier.padding(4.dp))
-                            Body("Connecting to ${s.computer.name}…")
-                        }
-                        OutlinedButton(onClick = { WifiSync.disconnect("Cancelled.") }) { Text("Cancel", color = Lux.text) }
-                    }
-                    is WifiSync.State.Connected -> {
-                        Message("Connected to ${s.luxtunes} on ${s.computer.name}.", Lux.text)
-                        Body("Sync the phone in LuxTunes on the computer. Keep this screen open until the sync finishes. The music library updates here when it is done.", dim = true)
-                        s.activity?.let { a ->
-                            Body(a.now)
-                            Body(
-                                listOfNotNull(
-                                    "${plural(a.received, "file")} received" + if (a.receivedBytes > 0) " (${megabytes(a.receivedBytes)})" else "",
-                                    "${plural(a.sent, "file")} sent",
-                                    if (a.removed > 0) "${plural(a.removed, "file")} removed" else null,
-                                ).joinToString(" · "),
-                                dim = true,
-                            )
-                        }
-                        Spacer(Modifier.height(4.dp))
-                        OutlinedButton(onClick = { WifiSync.disconnect() }) { Text("Disconnect", color = Lux.text) }
-                    }
-                    is WifiSync.State.Idle -> {
-                        val c = computer!!
-                        s.ended?.let { Message(it, if (s.failed) Lux.accent else Lux.text) }
-                        Message("Paired with ${c.name}.", Lux.text)
-                        if (c.address == null) {
-                            Body("${c.name} was not on a home or office network at the last USB sync. Connect it to the network, then sync the phone once by cable.")
-                        } else {
-                            Steps(
-                                "1. In LuxTunes on ${c.name}, choose Devices → Network Device, then click Search for Phone.",
-                                "2. Tap Connect below, then sync the phone in LuxTunes as you would over USB.",
-                            )
-                            AccentButton("Connect to ${c.name}") { WifiSync.connect(context) { app.repository.refreshAsync() } }
-                            Body("If the computer's address may have changed (a new network, or a restarted router), sync once by cable to update it.", dim = true)
-                        }
-                    }
-                }
-
-                else -> {
-                    // On, but not paired yet.
-                    Message("Wi-Fi sync is on. Now pair this phone with your computer, once, by cable:", Lux.text)
-                    Steps(
-                        "1. Connect the phone to the computer with the USB cable.",
-                        "2. In LuxTunes, open the phone's Summary and tick “Sync this phone over Wi-Fi”.",
-                        "3. Sync the phone. The computer's name then shows here.",
+        ScreenTitle(nav, "Wi-Fi Sync")
+        if (!WifiSync.supported) {
+            Body("Wi-Fi sync needs Android 10 or newer. You can still sync with a USB cable.", Modifier.padding(horizontal = 20.dp))
+            return@Column
+        }
+        ToggleRow(
+            "Wi-Fi Sync",
+            "Sync this phone with LuxTunes over Wi-Fi, without the cable. Sync once by cable with " +
+                "“Sync this phone over Wi-Fi” ticked in LuxTunes to pair a computer.",
+            setup.on,
+        ) { on -> WifiSync.setOn(context, on) }
+        HorizontalDivider(color = Lux.panel)
+        Heading("Paired Computers")
+        if (setup.computers.isEmpty()) {
+            Body(
+                "No computer is paired yet. Sync this phone by cable once, with “Sync this phone over Wi-Fi” ticked in LuxTunes.",
+                Modifier.padding(horizontal = 20.dp, vertical = 8.dp), dim = true,
+            )
+        } else {
+            if (!setup.on) Body("Wi-Fi Sync is off.", Modifier.padding(horizontal = 20.dp, vertical = 4.dp), dim = true)
+            for (p in setup.computers) {
+                val c = p.computer
+                Box(Modifier.alpha(if (setup.on) 1f else 0.45f)) {
+                    ListRow(
+                        c.name,
+                        p.lastSynced?.let { "Last synced " + java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(java.util.Date(it)) }
+                            ?: "Not synced over Wi-Fi yet",
+                        onClick = { if (setup.on) nav.go(Routes.wifiSync(c.fingerprint)) },
+                        leading = { Icon(Icons.Filled.Computer, null, tint = Lux.icon, modifier = Modifier.padding(4.dp)) },
+                        menu = listOf("Forget This Computer" to { forgetting = p }),
                     )
                 }
-            }
-            if (setup.on && !busy) {
-                Spacer(Modifier.height(8.dp))
-                OutlinedButton(onClick = { askOff = true }) { Text("Turn Off Wi-Fi Sync", color = Lux.text) }
             }
         }
         Spacer(Modifier.height(24.dp))
     }
-
-    if (askOff) AlertDialog(
-        onDismissRequest = { askOff = false },
-        title = { Text("Turn off Wi-Fi sync?") },
-        text = {
-            Text("This phone forgets the computer it is paired with and deletes its own key. To sync over Wi-Fi again, turn it on and sync once by cable.")
-        },
-        confirmButton = {
-            TextButton(onClick = {
-                askOff = false
-                scope.launch { withContext(Dispatchers.IO) { WifiSync.turnOff(context) } }
-            }) { Text("Turn Off") }
-        },
-        dismissButton = { TextButton(onClick = { askOff = false }) { Text("Cancel") } },
-    )
+    forgetting?.let { p ->
+        AlertDialog(
+            onDismissRequest = { forgetting = null },
+            title = { Text("Forget “${p.computer.name}”?") },
+            text = {
+                Text("This phone can no longer sync with it over Wi-Fi. To pair it again, sync by cable with " +
+                    "“Sync this phone over Wi-Fi” ticked in LuxTunes.")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    forgetting = null
+                    val folder = app.repository.state.value.folder
+                    scope.launch { withContext(Dispatchers.IO) { WifiSync.forget(context, p.computer.fingerprint, folder) } }
+                }) { Text("Forget", color = Warning) }
+            },
+            dismissButton = { TextButton(onClick = { forgetting = null }) { Text("Cancel") } },
+        )
+    }
 }
+
+// ---- A computer's sync screen ----------------------------------------------------------------------
+
+@Composable
+fun WifiComputerScreen(nav: NavHostController, fingerprint: String) {
+    val context = LocalContext.current
+    val app = app()
+    val setup by WifiSync.setup.collectAsState()
+    val state by WifiSync.state.collectAsState()
+    val paired = setup.find(fingerprint)
+    val s = state
+    val mine = when (s) {
+        is WifiSync.State.Looking -> s.computer.fingerprint == fingerprint
+        is WifiSync.State.Connected -> s.computer.fingerprint == fingerprint
+        is WifiSync.State.Idle -> s.fingerprint == fingerprint
+    }
+    val syncing = mine && s is WifiSync.State.Connected && s.phase is WifiSync.Phase.Syncing
+    // Leaving while a sync runs: it goes on, so say so first.
+    var askLeave by remember { mutableStateOf(false) }
+    BackHandler(enabled = syncing) { askLeave = true }
+    if (askLeave) AlertDialog(
+        onDismissRequest = { askLeave = false },
+        title = { Text("Leave this screen?") },
+        text = { Text("The sync goes on in the background. Its progress shows in the notification, and you can come back here at any time.") },
+        confirmButton = { TextButton(onClick = { askLeave = false; nav.popBackStack() }) { Text("Leave") } },
+        dismissButton = { TextButton(onClick = { askLeave = false }) { Text("Stay") } },
+    )
+
+    if (paired == null) {
+        Column(Modifier.fillMaxSize()) {
+            ScreenTitle(nav, "Wi-Fi Sync")
+            Body("This computer is no longer paired with this phone.", Modifier.padding(horizontal = 20.dp))
+        }
+        return
+    }
+    val computer = paired.computer
+    val busyElsewhere = !mine && s !is WifiSync.State.Idle
+    fun go(start: String) = WifiSync.connect(context, fingerprint, start) { app.repository.refreshAsync() }
+
+    when {
+        mine && s is WifiSync.State.Connected && s.phase is WifiSync.Phase.Choosing ->
+            ChoosingScreen(nav, s, s.phase as WifiSync.Phase.Choosing)
+        else -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+            ScreenTitle(nav, computer.name)
+            Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                when {
+                    !setup.on -> Body("Wi-Fi Sync is off. Turn it on in Settings → Wi-Fi Sync.")
+                    busyElsewhere -> Body("Another computer is connected over Wi-Fi now. Disconnect it first.")
+                    mine && s is WifiSync.State.Looking -> {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            CircularProgressIndicator(color = Lux.accent, strokeWidth = 3.dp, modifier = Modifier.padding(4.dp))
+                            Body("Looking for ${computer.name}…")
+                        }
+                        OutlinedButton(onClick = { WifiSync.disconnect("Cancelled.") }) { Text("Cancel", color = Lux.text) }
+                    }
+                    mine && s is WifiSync.State.Connected -> ConnectedPart(s)
+                    else -> {
+                        val idle = s as? WifiSync.State.Idle
+                        if (mine && idle?.ended != null) Message(idle.ended, if (idle.failed) Lux.accent else Lux.text)
+                        Body("Sync this phone with LuxTunes on ${computer.name} over Wi-Fi. LuxTunes has to be open there, with Wi-Fi sync turned on in Preferences → Network.", dim = true)
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            AccentButton("Sync Now") { go("sync") }
+                            OutlinedButton(onClick = { go("connect") }) { Text("Connect Only", color = Lux.text) }
+                        }
+                        Body("Sync Now: choose what to sync here, and sync. Connect Only: the phone shows under DEVICES in LuxTunes, and the sync is started and answered on the computer.", dim = true)
+                    }
+                }
+            }
+            Spacer(Modifier.height(24.dp))
+        }
+    }
+}
+
+/** Connected, not choosing: the sync's progress (Sync Now), or what LuxTunes is doing (Connect Only). */
+@Composable
+private fun ConnectedPart(s: WifiSync.State.Connected) {
+    Message("Connected to ${s.luxtunes} on ${s.computer.name}.", Lux.text)
+    s.result?.let { Body(it) }
+    when (val phase = s.phase) {
+        is WifiSync.Phase.Syncing -> {
+            // Its progress shows in the floating bar at the bottom of the screen.
+            Body(if (phase.cancelling) "Cancelling. LuxTunes finishes the step it is in, then stops." else "Syncing. You can leave this screen: the sync goes on, and the bar at the bottom shows it everywhere in the app.", dim = true)
+            OutlinedButton(onClick = { WifiSync.cancelSync() }, enabled = !phase.cancelling) { Text("Cancel Sync", color = Lux.text) }
+        }
+        else -> {
+            if (s.start == "connect") {
+                Body("The phone shows under DEVICES in LuxTunes. Start the sync there. The music library updates here when the connection ends.", dim = true)
+                s.activity?.let { a ->
+                    Body(a.now)
+                    Body("${plural(a.received, "file")} received · ${plural(a.sent, "file")} sent" +
+                        if (a.removed > 0) " · ${plural(a.removed, "file")} removed" else "", dim = true)
+                }
+            } else {
+                Body("Waiting for LuxTunes…", dim = true)
+            }
+            OutlinedButton(onClick = { WifiSync.disconnect() }) { Text("Disconnect", color = Lux.text) }
+        }
+    }
+}
+
+// ---- Choosing what to sync -------------------------------------------------------------------------
+
+/** Which settings each tab holds (LuxTunes' own names), and the catalogue list each list field picks from. */
+private class Tab(val title: String, val fields: List<String>, val catalogue: List<String>)
+
+private val TABS = listOf(
+    Tab("Music", listOf("sync_music", "music_mode", "include_music_videos", "autofill", "playlists", "artists", "albums", "genres"),
+        listOf("playlists", "artists", "albums", "genres")),
+    Tab("Podcasts", listOf("sync_podcasts", "podcasts_auto", "podcasts_rule", "podcasts_scope", "podcast_shows", "podcast_episodes"), listOf("podcasts")),
+    Tab("Books", listOf("sync_books", "books_mode", "books"), listOf("books")),
+    Tab("Movies", listOf("sync_movies", "movies_auto", "movies_rule", "movies"), listOf("movies")),
+    Tab("TV Shows", listOf("sync_tv", "tv_auto", "tv_rule", "tv_scope", "tv_shows", "tv_episodes"), listOf("tv")),
+)
+
+private val LABELS = mapOf(
+    "sync_music" to "Sync Music", "include_music_videos" to "Include music videos",
+    "autofill" to "Automatically fill free space with songs",
+    "sync_podcasts" to "Sync Podcasts", "podcasts_auto" to "Automatically include",
+    "podcasts_rule" to "Episodes", "podcasts_scope" to "Of",
+    "sync_books" to "Sync Books", "books_mode" to "Books",
+    "sync_movies" to "Sync Movies", "movies_auto" to "Automatically include", "movies_rule" to "Movies",
+    "sync_tv" to "Sync TV Shows", "tv_auto" to "Automatically include", "tv_rule" to "Episodes", "tv_scope" to "Of",
+    "music_mode" to "Music", "only_checked" to "Sync only checked songs and videos",
+    "convert" to "Convert higher bit rate songs", "convert_kbps" to "Bit rate",
+    "android_delete_unselected" to "Remove items that are no longer chosen",
+    "playlists" to "Playlists", "artists" to "Artists", "albums" to "Albums", "genres" to "Genres",
+    "podcast_shows" to "Podcasts", "podcast_episodes" to "Episodes", "books" to "Books", "movies" to "Movies",
+    "tv_shows" to "Shows", "tv_episodes" to "Episodes",
+)
+
+private fun label(field: String) = LABELS[field] ?: field.replace('_', ' ').replaceFirstChar { it.uppercase() }
+
+/** A sync choice's current value, kept as Kotlin values the screen can watch. */
+private fun valueOf(v: Any?): Any? = when (v) {
+    is JSONArray -> (0 until v.length()).map { v.opt(it).toString() }
+    JSONObject.NULL -> null
+    else -> v
+}
+
+@Composable
+private fun ChoosingScreen(nav: NavHostController, s: WifiSync.State.Connected, phase: WifiSync.Phase.Choosing) {
+    val request = phase.request
+    val fields = request.optJSONArray("fields")?.let { a -> (0 until a.length()).map { a.optString(it) } }.orEmpty()
+    val options = request.optJSONObject("options") ?: JSONObject()
+    val catalogue = request.optJSONObject("catalogue") ?: JSONObject()
+    // The person's choices: from LuxTunes, then as changed here. Each new "choices" (a new
+    // estimate) is taken in only if nothing was changed since the last one was asked for.
+    val values = remember(s.computer.fingerprint) { mutableStateMapOf<String, Any?>() }
+    var edits by remember { mutableIntStateOf(0) }
+    var sentEdits by remember { mutableIntStateOf(-1) }
+    LaunchedEffect(phase.seq) {
+        if (sentEdits == edits || values.isEmpty()) {
+            val settings = request.optJSONObject("settings") ?: JSONObject()
+            values.clear()
+            for (k in settings.keys()) values[k] = valueOf(settings.opt(k))
+        }
+    }
+    fun settingsJson(): JSONObject {
+        val o = JSONObject()
+        for (f in fields) if (values.containsKey(f)) {
+            when (val v = values[f]) {
+                is List<*> -> o.put(f, JSONArray(v))
+                null -> o.put(f, JSONObject.NULL)
+                else -> o.put(f, v)
+            }
+        }
+        return o
+    }
+    // A change asks LuxTunes for a new estimate (after a short pause, so taps add up).
+    LaunchedEffect(edits) {
+        if (edits == 0) return@LaunchedEffect
+        delay(600)
+        sentEdits = edits
+        WifiSync.answerChoices(JSONObject().put("action", "estimate").put("settings", settingsJson()))
+    }
+    fun change(field: String, value: Any?) { values[field] = value; edits++ }
+
+    val tabs = TABS.filter { t -> t.catalogue.any { (catalogue.optJSONArray(it)?.length() ?: 0) > 0 } && t.fields.any { it in fields } }
+    val general = fields.filter { f -> TABS.none { f in it.fields } && values[f] != null }
+    var tabIndex by remember { mutableIntStateOf(0) }
+    val tab = tabs.getOrNull(tabIndex.coerceIn(0, maxOf(0, tabs.size - 1)))
+
+    Column(Modifier.fillMaxSize()) {
+        ScreenTitle(nav, s.computer.name)
+        CapacityBar(request, edits != sentEdits && edits > 0)
+        s.result?.let { Body(it, Modifier.padding(horizontal = 20.dp, vertical = 4.dp)) }
+        if (tabs.size > 1) Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            tabs.forEachIndexed { i, t ->
+                val on = t === tab
+                Text(
+                    t.title, color = if (on) Lux.onAccent else Lux.text, fontSize = 14.sp,
+                    fontWeight = if (on) FontWeight.Medium else FontWeight.Normal,
+                    modifier = Modifier.clip(RoundedCornerShape(16.dp)).background(if (on) Lux.accent else Lux.raised)
+                        .clickable { tabIndex = i }.padding(horizontal = 14.dp, vertical = 7.dp),
+                )
+            }
+        }
+        LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
+            if (tab != null) tabItems(tab, fields, options, catalogue, values, ::change)
+            if (general.isNotEmpty()) {
+                item { Heading("Options") }
+                for (f in general) fieldItem(f, options, values, ::change, enabled = true)
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            AccentButton("Sync") { WifiSync.answerChoices(JSONObject().put("action", "sync").put("settings", settingsJson())) }
+            OutlinedButton(onClick = { WifiSync.disconnect() }) { Text("Disconnect", color = Lux.text) }
+        }
+    }
+}
+
+/** Used and free space on the phone's storage, and what LuxTunes estimates is left after the sync. */
+@Composable
+private fun CapacityBar(request: JSONObject, waiting: Boolean) {
+    val cap = request.optJSONObject("capacity") ?: JSONObject()
+    val est = request.optJSONObject("estimate") ?: JSONObject()
+    val total = cap.optLong("capacity", 0L)
+    val free = cap.optLong("free", 0L)
+    val after = if (est.has("after_free")) est.optLong("after_free") else free
+    val tooBig = est.optBoolean("too_big")
+    Column(Modifier.padding(horizontal = 20.dp, vertical = 6.dp)) {
+        if (total > 0) {
+            val used = (total - after).coerceIn(0L, total)
+            Box(Modifier.fillMaxWidth().height(14.dp).clip(RoundedCornerShape(7.dp)).background(Lux.panel)) {
+                Box(Modifier.fillMaxWidth((used.toFloat() / total).coerceIn(0f, 1f)).fillMaxHeight().background(if (tooBig) Warning else Lux.accent))
+            }
+        }
+        Text(
+            when {
+                waiting -> "Working out the space…"
+                tooBig -> "Too much to fit: ${size(-after.coerceAtMost(0L))} more than there is room for. Choose less."
+                else -> "${size(after)} free after the sync" + (cap.optString("storage").ifBlank { null }?.let { " ($it)" } ?: "")
+            },
+            color = if (tooBig && !waiting) Warning else Lux.dim, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp),
+        )
+    }
+}
+
+private fun size(bytes: Long): String = when {
+    bytes >= 1_000_000_000L -> "%.1f GB".format(bytes / 1e9)
+    bytes >= 1_000_000L -> "%.0f MB".format(bytes / 1e6)
+    else -> "%.0f KB".format(bytes / 1e3)
+}
+
+/** One tab's settings: its switch first; the rest only while it is on, lists as their mode says. */
+private fun LazyListScope.tabItems(
+    tab: Tab, fields: List<String>, options: JSONObject, catalogue: JSONObject,
+    values: Map<String, Any?>, change: (String, Any?) -> Unit,
+) {
+    val switch = tab.fields.first()
+    val on = if (switch in fields) values[switch] as? Boolean ?: true else true
+    for (f in tab.fields) {
+        if (f !in fields || !values.containsKey(f)) continue
+        if (f != switch && !on) continue
+        if (values[f] is List<*>) {
+            if (!listShown(f, values)) continue
+            val entries = entriesFor(f, catalogue)
+            if (entries.isEmpty()) continue
+            item(key = "h:$f") { Heading(label(f)) }
+            @Suppress("UNCHECKED_CAST")
+            val chosen = (values[f] as List<String>).toSet()
+            items(entries, key = { "$f:" + it.key }) { e ->
+                CheckRow(e.title, e.detail, e.key in chosen) { tick ->
+                    change(f, if (tick) (chosen + e.key).toList() else (chosen - e.key).toList())
+                }
+            }
+        } else {
+            fieldItem(f, options, values, change, enabled = true)
+        }
+    }
+}
+
+/** Lists that are only picked from in some modes ("selected" playlists, artists, …). */
+private fun listShown(field: String, values: Map<String, Any?>): Boolean {
+    val music = values["music_mode"] as? String
+    return when (field) {
+        "playlists" -> music == null || music != "all"
+        "artists", "albums", "genres" -> music == null || music == "selected"
+        "books" -> (values["books_mode"] as? String).let { it == null || it != "all" }
+        else -> true
+    }
+}
+
+private class Entry(val key: String, val title: String, val detail: String?)
+
+/** The catalogue items a list field picks from: their keys (as LuxTunes saves them) and names. */
+private fun entriesFor(field: String, catalogue: JSONObject): List<Entry> {
+    fun list(name: String): List<JSONObject> = catalogue.optJSONArray(name)?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) } }.orEmpty()
+    fun detail(o: JSONObject): String? {
+        val count = o.optInt("count", -1)
+        val bytes = o.optLong("bytes", -1L)
+        return listOfNotNull(
+            o.optString("artist").ifBlank { null } ?: o.optString("author").ifBlank { null },
+            o.optString("date").ifBlank { null },
+            if (count >= 0) plural(count, "item") else null,
+            if (bytes >= 0) size(bytes) else null,
+        ).joinToString(" · ").ifBlank { null }
+    }
+    fun keyOf(o: JSONObject, prefer: String): String =
+        o.optString(prefer).ifBlank { null } ?: o.optString("key").ifBlank { null } ?: o.optString("id").ifBlank { null } ?: o.optString("name")
+    fun titleOf(o: JSONObject): String =
+        o.optString("title").ifBlank { null } ?: o.optString("album").ifBlank { null } ?: o.optString("name")
+    fun episodes(group: String): List<Entry> = list(group).flatMap { show ->
+        val a = show.optJSONArray("episodes") ?: JSONArray()
+        (0 until a.length()).mapNotNull { a.optJSONObject(it) }.map { ep ->
+            Entry(keyOf(ep, "id"), titleOf(ep), listOfNotNull(show.optString("name").ifBlank { null }, detail(ep)).joinToString(" · "))
+        }
+    }
+    return when (field) {
+        "playlists" -> list("playlists").map { Entry(keyOf(it, "id"), titleOf(it), detail(it)) }
+        "artists" -> list("artists").map { Entry(keyOf(it, "name"), titleOf(it), detail(it)) }
+        "albums" -> list("albums").map { Entry(keyOf(it, "key"), titleOf(it), detail(it)) }
+        "genres" -> list("genres").map { Entry(keyOf(it, "name"), titleOf(it), detail(it)) }
+        "podcast_shows" -> list("podcasts").map { Entry(keyOf(it, "name"), titleOf(it), detail(it)) }
+        "podcast_episodes" -> episodes("podcasts")
+        "books" -> list("books").map { Entry(keyOf(it, "key"), titleOf(it), detail(it)) }
+        "movies" -> list("movies").map { Entry(keyOf(it, "id"), titleOf(it), detail(it)) }
+        "tv_shows" -> list("tv").map { Entry(keyOf(it, "name"), titleOf(it), detail(it)) }
+        "tv_episodes" -> episodes("tv")
+        else -> emptyList()
+    }.distinctBy { it.key }
+}
+
+/** A switch, or a choice from LuxTunes' list of values (with its labels). Other kinds are kept as they are. */
+private fun LazyListScope.fieldItem(field: String, options: JSONObject, values: Map<String, Any?>, change: (String, Any?) -> Unit, enabled: Boolean) {
+    val value = values[field]
+    val choices = options.optJSONArray(field)
+    when {
+        value is Boolean -> item(key = field) { ToggleRow(label(field), "", value) { if (enabled) change(field, it) } }
+        choices != null -> item(key = field) {
+            val pairs = (0 until choices.length()).mapNotNull { choices.optJSONArray(it) }.map { it.opt(0) to it.optString(1) }
+            val current = pairs.indexOfFirst { it.first.toString() == value.toString() }
+            ChoiceRow(label(field), pairs.getOrNull(current)?.second ?: value.toString()) {
+                Dialogs.show(DialogRequest.Choose(label(field), pairs.map { it.second }, current) { i ->
+                    change(field, pairs[i].first)
+                })
+            }
+        }
+    }
+}
+
+@Composable
+private fun CheckRow(title: String, detail: String?, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable { onChange(!checked) }.padding(horizontal = 8.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Checkbox(checked, onCheckedChange = onChange, colors = CheckboxDefaults.colors(checkedColor = Lux.accent, checkmarkColor = Lux.onAccent, uncheckedColor = Lux.dim))
+        Column(Modifier.weight(1f)) {
+            Text(title, color = Lux.text, fontSize = 16.sp, maxLines = 1)
+            if (!detail.isNullOrBlank()) Text(detail, color = Lux.dim, fontSize = 13.sp, maxLines = 1)
+        }
+    }
+}
+
+// ---- The floating sync bar ----------------------------------------------------------------------
+
+/** How tall the floating sync bar is (lists leave room for it). */
+val SYNC_BAR = 46.dp
+
+/**
+ * While a Wi-Fi sync runs: what it is doing and a progress bar, hovering above the floating
+ * player (and on the sync screen and in Now Playing). Then the computer's result for a few
+ * seconds. Tapping it opens the computer's sync screen. Nothing shows when no sync runs.
+ */
+@Composable
+fun SyncBar(onOpen: (String) -> Unit, modifier: Modifier = Modifier) {
+    val b by WifiSync.banner.collectAsState()
+    val bar = b ?: return
+    val shape = RoundedCornerShape(14.dp)
+    Column(
+        modifier
+            .fillMaxWidth()
+            .height(SYNC_BAR)
+            .shadow(8.dp, shape)
+            .clip(shape)
+            .background(Lux.raised)
+            .clickable(onClickLabel = "Open Wi-Fi sync") { onOpen(bar.fingerprint) }
+            .padding(horizontal = 14.dp),
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text(bar.text, color = Lux.text, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Spacer(Modifier.height(5.dp))
+        when {
+            bar.finished -> LinearProgressIndicator(progress = { 1f }, color = Lux.accent, trackColor = Lux.panel, modifier = Modifier.fillMaxWidth())
+            bar.total > 0 -> LinearProgressIndicator(
+                progress = { (bar.done.toFloat() / bar.total).coerceIn(0f, 1f) },
+                color = Lux.accent, trackColor = Lux.panel, modifier = Modifier.fillMaxWidth(),
+            )
+            else -> LinearProgressIndicator(color = Lux.accent, trackColor = Lux.panel, modifier = Modifier.fillMaxWidth())
+        }
+    }
+}
+
+// ---- Dialogs that can come up anywhere ------------------------------------------------------------
+
+/** A question from a sync started on the phone, and the note after a cable sync paired a new computer. */
+@Composable
+fun WifiSyncDialogs() {
+    val question by WifiSync.question.collectAsState()
+    val news by WifiSync.news.collectAsState()
+    question?.let { q ->
+        val choices = q.optJSONArray("choices")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONArray(it) } }.orEmpty()
+        val default = q.optString("default").ifBlank { choices.firstOrNull()?.optString(0).orEmpty() }
+        val details = q.optJSONArray("details")?.let { a -> (0 until a.length()).map { a.optString(it) } }.orEmpty()
+        var showDetails by remember(q) { mutableStateOf(false) }
+        AlertDialog(
+            // Back or a tap outside: the default answer.
+            onDismissRequest = { WifiSync.answer(default) },
+            title = { Text(q.optString("title").ifBlank { "Sync" }) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text(q.optString("text"))
+                    if (details.isNotEmpty()) {
+                        TextButton(onClick = { showDetails = !showDetails }) { Text(if (showDetails) "Hide Details" else "Show Details") }
+                        if (showDetails) for (line in details) Text(line, fontSize = 13.sp, color = Lux.dim)
+                    }
+                }
+            },
+            confirmButton = {
+                Column(horizontalAlignment = Alignment.End) {
+                    for (c in choices) {
+                        val destructive = c.optString(2) == "destructive"
+                        TextButton(onClick = { WifiSync.answer(c.optString(0)) }) {
+                            Text(c.optString(1), color = if (destructive) Warning else Lux.accent)
+                        }
+                    }
+                }
+            },
+        )
+    }
+    if (question == null) news?.let { text ->
+        AlertDialog(
+            onDismissRequest = { WifiSync.newsShown() },
+            title = { Text("Wi-Fi Sync") },
+            text = { Text(text) },
+            confirmButton = { TextButton(onClick = { WifiSync.newsShown() }) { Text("OK") } },
+        )
+    }
+}
+
+// ---- Small pieces -------------------------------------------------------------------------------
 
 @Composable
 private fun AccentButton(label: String, onClick: () -> Unit) {
@@ -182,15 +594,6 @@ private fun Message(text: String, color: Color) {
 }
 
 @Composable
-private fun Body(text: String, dim: Boolean = false) {
-    Text(text, color = if (dim) Lux.dim else Lux.text, fontSize = 15.sp, modifier = Modifier.fillMaxWidth())
+private fun Body(text: String, modifier: Modifier = Modifier, dim: Boolean = false) {
+    Text(text, color = if (dim) Lux.dim else Lux.text, fontSize = 15.sp, modifier = modifier.fillMaxWidth())
 }
-
-@Composable
-private fun Steps(vararg steps: String) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) { for (s in steps) Body(s) }
-}
-
-private fun megabytes(bytes: Long): String =
-    if (bytes >= 1024L * 1024 * 1024) "%.1f GB".format(bytes / (1024.0 * 1024 * 1024))
-    else "%.1f MB".format(bytes / (1024.0 * 1024))

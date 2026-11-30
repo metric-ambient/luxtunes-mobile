@@ -187,7 +187,8 @@ class Repository(private val context: Context, private val prefs: Prefs) {
             }
             settleChangesFile(folder)
             val stamp = db.meta("imported_stamp")
-            importIfNew(folder)
+            // A Wi-Fi sync is under way: its new library.db is taken in when it is done.
+            if (!WifiSync.holdingLibrary) importIfNew(folder)
             writeChangesFileSafely(folder)
             publish(folder, null)
             // Wi-Fi sync: the phone's pairing file, and what the last USB sync said about the computer.

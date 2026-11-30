@@ -67,6 +67,8 @@ import io.github.metricambient.luxtunes.data.LuxFolder
 import io.github.metricambient.luxtunes.data.SongAction
 import io.github.metricambient.luxtunes.data.StorageChoice
 import io.github.metricambient.luxtunes.data.Updater
+import io.github.metricambient.luxtunes.data.WifiSync
+import androidx.compose.material.icons.filled.Wifi
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -117,6 +119,13 @@ fun SettingsScreen(nav: NavHostController) {
                 Icons.Filled.LibraryMusic, "Library & Sync",
                 "${library.libraryName.ifEmpty { "LuxTunes" }}: ${plural(library.tracks.size, "song")} · Radio Mix likes",
             ) { nav.go(Routes.SETTINGS_LIBRARY) }
+        }
+        item {
+            val wifi by WifiSync.setup.collectAsState()
+            SettingRow(
+                Icons.Filled.Wifi, "Wi-Fi Sync",
+                if (!wifi.on) "Off" else "On · " + plural(wifi.computers.size, "paired computer"),
+            ) { nav.go(Routes.SETTINGS_WIFI) }
         }
         item {
             SettingRow(Icons.Filled.Sync, "Rescan Device", "Look for a new sync from LuxTunes now") {
@@ -172,12 +181,6 @@ fun LibrarySettingsScreen(nav: NavHostController) {
         InfoRow("changes.json", written)
         if (library.transferMode) InfoRow("USB file transfer", "On")
         Spacer(Modifier.height(16.dp))
-        ButtonWithHelp(
-            "Sync over Wi-Fi…",
-            "Sync with LuxTunes on your computer without a cable, when the phone and the computer are " +
-                "on the same network (Android 10 or newer). Turn it on there, then pair the phone with " +
-                "the computer once by syncing over the USB cable.",
-        ) { nav.go(Routes.SETTINGS_WIFI) }
         ButtonWithHelp(
             "Rename Library…",
             "Gives the library a new name. It shows here at once and goes to LuxTunes on your " +
@@ -589,11 +592,11 @@ fun AboutScreen(nav: NavHostController) {
                 "analytics, and no tracking. Your music, ratings, plays, and playlists stay on this " +
                 "phone and go only to your own computer, over the USB cable or your own Wi-Fi network, " +
                 "when you sync.\n\n" +
-                "Sync over Wi-Fi, when you turn it on, pairs the phone with your computer over the USB " +
-                "cable: each keeps the other's certificate. The phone's key stays in Android's protected key " +
-                "storage. The phone then connects only to that computer, only to an address on your local " +
-                "network, only after you tap Connect, and only while the app is open. The computer can only " +
-                "reach the LuxTunes folders. The app makes up a random identifier once, so LuxTunes " +
+                "Wi-Fi sync pairs the phone with your computer over the USB cable: each keeps the other's " +
+                "certificate, and the phone's key stays in Android's protected key storage. The phone only " +
+                "connects when you tap Sync Now or Connect Only, only to a paired computer, and only from the " +
+                "network it was paired on. It never listens and never searches the network. The computer can " +
+                "only reach the LuxTunes folders. The app makes up a random identifier once, so LuxTunes " +
                 "recognizes the phone; it is not tied to the phone or to you.\n\n" +
                 "The app goes online only when you choose Check for Updates (and it asks first). " +
                 "It then asks github.com for the newest version, and downloads it if you say so. " +

@@ -13,45 +13,93 @@ import java.io.InputStream
 import java.io.OutputStream
 
 /*
- * Wi-Fi sync, the phone's side (LuxTunes' docs/wifi-sync-protocol.md, version 1).
+ * Wi-Fi sync, the phone's side (LuxTunes' docs/wifi-sync-protocol.md, version 2).
  * The phone and the computer are paired over the USB cable: each puts the public half of
  * its certificate in the phone's LuxTunes folder during a USB sync. Over Wi-Fi, LuxTunes
  * then does the sync exactly as over USB, asking the phone for each step (list a folder,
- * read or write a file, …), and the phone answers, only about its LuxTunes folders.
+ * read or write a file, …), and the phone answers, only about its LuxTunes folders. A sync
+ * started on the phone also asks the phone what to sync and its questions (WifiPhone.Host).
  *
  * This file is plain Kotlin (no Android), so the tests can run it: what the computer left
- * on the phone, the messages, and answering the computer's requests. WifiSync (Android)
- * keeps the phone's key, makes the encrypted connection, and runs a WifiPhone on it.
+ * on the phone, the opening message, the messages, and answering the computer's requests.
+ * WifiSync (Android) keeps the phone's key, makes the encrypted connection, and runs a
+ * WifiPhone on it.
  */
 
-/** The computer this phone is paired with, as the last USB sync left it (.luxtunes-wifi-computer.json). */
-data class WifiComputer(
+/** A computer this phone is paired with, as a USB sync left it (.luxtunes-wifi-computer.json). */
+class WifiComputer(
     val name: String,
     val fingerprint: String,   // SHA-256 of the computer's certificate (DER), lowercase hex
     val address: String?,      // its IPv4 address on the local network at that sync; null: it wasn't on one
     val port: Int,
+    val network: String,       // the local network it was on then, "192.0.2.0/24"
+    val secret: ByteArray,     // 32 bytes, for the opening message only
 ) {
+    override fun equals(other: Any?): Boolean = other is WifiComputer && name == other.name &&
+        fingerprint == other.fingerprint && address == other.address && port == other.port &&
+        network == other.network && secret.contentEquals(other.secret)
+
+    override fun hashCode(): Int = fingerprint.hashCode()
+
+    /** How it is kept in the app's own storage. */
+    fun toJson(): JSONObject = JSONObject().put("name", name).put("fingerprint", fingerprint)
+        .put("address", address ?: JSONObject.NULL).put("port", port).put("network", network)
+        .put("secret", java.util.Base64.getEncoder().encodeToString(secret))
+
     companion object {
         const val FILE = ".luxtunes-wifi-computer.json"
         const val PHONE_FILE = ".luxtunes-wifi-phone.json"
-        const val PROTOCOL = 1
+        const val PROTOCOL = 2
+        const val OPENING_SIZE = 56
+        private val HEX64 = Regex("^[0-9a-f]{64}$")
 
         /**
-         * The file's contents, checked: null if it can't be used. The fingerprint must be
-         * the certificate's own, and the address one on a local network (or none).
+         * The file's contents, checked: null if it can't be used. Version 2; the fingerprint
+         * must be the certificate's own; the network a private or link-local range that holds
+         * the address (if there is one); the secret 32 bytes.
          */
         fun parse(text: String): WifiComputer? {
             val o = try { JSONObject(text) } catch (e: Exception) { return null }
-            if (o.optInt("version", -1) != 1) return null
-            val pem = o.optString("certificate")
+            if (o.optInt("version", -1) != 2) return null
             val fp = o.optString("fingerprint")
-            if (!Regex("^[0-9a-f]{64}$").matches(fp)) return null
-            val der = pemToDer(pem) ?: return null
+            if (!HEX64.matches(fp)) return null
+            val der = pemToDer(o.optString("certificate")) ?: return null
             if (sha256Hex(der) != fp) return null
-            val address = if (o.isNull("address")) null else o.optString("address").takeIf { isLocal(it) } ?: return null
+            val network = o.optString("network")
+            if (!isLocalRange(network)) return null
+            val address = if (o.isNull("address")) null
+                else o.optString("address").takeIf { isLocal(it) && inRange(it, network) } ?: return null
             val port = o.optInt("port", -1).takeIf { it in 1..65535 } ?: return null
-            val name = o.optString("computer").trim().take(100).ifEmpty { "your computer" }
-            return WifiComputer(name, fp, address, port)
+            val secret = try { java.util.Base64.getDecoder().decode(o.optString("secret")) } catch (e: IllegalArgumentException) { return null }
+            if (secret.size != 32) return null
+            val name = o.optString("computer").trim().take(100).ifEmpty { "Your computer" }
+            return WifiComputer(name, fp, address, port, network, secret)
+        }
+
+        /** What [toJson] kept, read back (null if it doesn't make sense any more). */
+        fun fromJson(o: JSONObject): WifiComputer? = try {
+            val secret = java.util.Base64.getDecoder().decode(o.getString("secret"))
+            val c = WifiComputer(o.getString("name"), o.getString("fingerprint"),
+                if (o.isNull("address")) null else o.getString("address"), o.getInt("port"),
+                o.getString("network"), secret)
+            c.takeIf { HEX64.matches(it.fingerprint) && secret.size == 32 && isLocalRange(it.network) }
+        } catch (e: Exception) {
+            null
+        }
+
+        /**
+         * The 56 bytes the phone sends before TLS: 16 random bytes, the clock (Unix seconds,
+         * 8 bytes big-endian), and HMAC-SHA256 (key: the secret) of "luxtunes-wifi-2" and those
+         * 24 bytes. The computer says nothing to a connection whose opening doesn't check out.
+         */
+        fun opening(secret: ByteArray, random: ByteArray, unixSeconds: Long): ByteArray {
+            require(random.size == 16)
+            val head = java.nio.ByteBuffer.allocate(24).put(random).putLong(unixSeconds).array()
+            val mac = javax.crypto.Mac.getInstance("HmacSHA256")
+            mac.init(javax.crypto.spec.SecretKeySpec(secret, "HmacSHA256"))
+            mac.update("luxtunes-wifi-2".toByteArray(Charsets.US_ASCII))
+            mac.update(head)
+            return head + mac.doFinal()
         }
 
         /** "-----BEGIN CERTIFICATE-----…" -> its DER bytes (the first certificate), or null. */
@@ -93,6 +141,42 @@ data class WifiComputer(
                 (b[0] == 172 && b[1] in 16..31) ||
                 (b[0] == 192 && b[1] == 168) ||
                 (b[0] == 169 && b[1] == 254)
+        }
+
+        /** "192.0.2.0/24" -> (its address as a number, the prefix length); null if it isn't one. */
+        private fun range(cidr: String): Pair<Long, Int>? {
+            val slash = cidr.indexOf('/')
+            if (slash < 0) return null
+            val base = ipv4(cidr.substring(0, slash)) ?: return null
+            val bits = cidr.substring(slash + 1).takeIf { it.isNotEmpty() && it.length <= 2 && it.all { c -> c in '0'..'9' } }?.toInt() ?: return null
+            if (bits !in 0..32) return null
+            return number(base) to bits
+        }
+
+        private fun number(b: ByteArray): Long = b.fold(0L) { n, x -> (n shl 8) or (x.toLong() and 0xFF) }
+
+        private fun mask(bits: Int): Long = if (bits == 0) 0L else (0xFFFFFFFFL shl (32 - bits)) and 0xFFFFFFFFL
+
+        /** The address is inside the range ("192.0.2.10" in "192.0.2.0/24"). */
+        fun inRange(address: String, cidr: String): Boolean = inRange(ipv4(address) ?: return false, cidr)
+
+        fun inRange(address: ByteArray, cidr: String): Boolean {
+            val (base, bits) = range(cidr) ?: return false
+            return (number(address) and mask(bits)) == (base and mask(bits))
+        }
+
+        /** A range wholly on a private or link-local network (at least a /8 inside one). */
+        fun isLocalRange(cidr: String): Boolean {
+            val (base, bits) = range(cidr) ?: return false
+            val first = base and mask(bits)
+            val text = listOf(24, 16, 8, 0).joinToString(".") { ((first shr it) and 0xFF).toString() }
+            val needs = when {
+                text.startsWith("10.") -> 8
+                text.startsWith("192.168.") -> 16
+                text.startsWith("169.254.") -> 16
+                else -> 12                                      // 172.16.0.0/12
+            }
+            return isLocal(text) && bits >= needs
         }
     }
 }
@@ -155,10 +239,32 @@ class WifiPhone(
     private val storages: Map<String, File>,
     input: InputStream,
     output: OutputStream,
-    private val activity: (Activity) -> Unit = {},
+    private val host: Host = object : Host {},
 ) {
     /** What the computer just did, for the screen. */
     data class Activity(val received: Int, val receivedBytes: Long, val sent: Int, val removed: Int, val now: String)
+
+    /**
+     * The person's side of a sync started on the phone. The answers may take as long as the
+     * person likes (the calls block this connection's thread). An answer of null means the
+     * sync was cancelled: the computer is told so.
+     */
+    interface Host {
+        fun activity(a: Activity) {}
+        /** A "progress" notice from the computer. */
+        fun progress(notice: JSONObject) {}
+        /** What to sync ("choices"): the answer's fields ("action", "settings"), or null to close. */
+        fun choices(request: JSONObject): JSONObject? = JSONObject().put("action", "close")
+        /** A question ("ask"): the chosen key, or null for cancelled. */
+        fun ask(request: JSONObject): String? = request.optString("default")
+        /** The sync ended ("done"). True: the phone then closes the connection (it is answered first). */
+        fun done(request: JSONObject): Boolean = false
+    }
+
+    /** Cancel Sync: the next answer to the computer says "cancelled" (LuxTunes then winds down and sends done). */
+    @Volatile var cancelling = false
+
+    private class Cancelled : Exception("cancelled")
 
     private val input = DataInputStream(input)
     private val output = DataOutputStream(output)
@@ -174,6 +280,8 @@ class WifiPhone(
     fun serve() {
         while (true) {
             val request = WifiFrames.readJson(input)
+            // A notice: no answer.
+            if (request.optString("type") == "progress") { host.progress(request); continue }
             val op = request.optString("op")
             if (op == "bye") return
             val id = request.opt("id")
@@ -186,10 +294,29 @@ class WifiPhone(
                     "mkdir" -> mkdir(request, id)
                     "remove" -> remove(request, id)
                     "usage" -> usage(request, id)
+                    "choices" -> {
+                        val reply = host.choices(request) ?: JSONObject().put("action", "close")
+                        answer(id, reply.put("ok", true))
+                    }
+                    "ask" -> {
+                        cancelledNow()
+                        val choice = host.ask(request) ?: throw Cancelled()
+                        cancelledNow()
+                        answer(id, JSONObject().put("ok", true).put("choice", choice))
+                    }
+                    "done" -> {
+                        cancelling = false                  // the sync is over: nothing left to cancel
+                        val close = host.done(request)
+                        answer(id, JSONObject().put("ok", true))
+                        if (close) return
+                    }
                     else -> throw Refusal("unknown", "The app does not know the request \"$op\".")
                 }
             } catch (r: Refusal) {
                 answer(id, JSONObject().put("ok", false).put("error", r.error).put("message", r.message))
+            } catch (c: Cancelled) {
+                cancelling = false
+                answer(id, JSONObject().put("ok", false).put("error", "cancelled").put("message", "Cancelled on the phone."))
             }
         }
     }
@@ -199,7 +326,10 @@ class WifiPhone(
         WifiFrames.writeJson(output, fields)
     }
 
-    private fun report(now: String) = activity(Activity(received, receivedBytes, sent, removed, now))
+    private fun report(now: String) = host.activity(Activity(received, receivedBytes, sent, removed, now))
+
+    /** Cancel Sync was tapped: this answer is the one that says so. */
+    private fun cancelledNow() { if (cancelling) throw Cancelled() }
 
     // ---- Paths: only inside a storage's LuxTunes folder ------------------------------------
 
@@ -239,6 +369,7 @@ class WifiPhone(
     // ---- The requests -------------------------------------------------------------------------
 
     private fun list(request: JSONObject, id: Any?) {
+        cancelledNow()
         val path = request.opt("path")
         val folder = resolve(path, storageOk = true)
         if (!folder.isDirectory) throw Refusal("missing", "There is no such folder.")
@@ -255,6 +386,7 @@ class WifiPhone(
     }
 
     private fun info(request: JSONObject, id: Any?) {
+        cancelledNow()
         val file = resolve(request.opt("path"))
         if (!file.exists()) throw Refusal("missing", "It is not there.")
         val isFolder = file.isDirectory
@@ -263,6 +395,7 @@ class WifiPhone(
     }
 
     private fun read(request: JSONObject, id: Any?) {
+        cancelledNow()
         val file = resolve(request.opt("path"))
         if (!file.isFile) throw Refusal("missing", "There is no such file.")
         val stream = try { FileInputStream(file) } catch (e: IOException) { throw Refusal("io", e.message ?: "The file could not be opened.") }
@@ -336,8 +469,9 @@ class WifiPhone(
         } finally {
             try { out?.close() } catch (e: IOException) { if (problem == null) problem = Refusal("io", e.message ?: "The file could not be saved.") }
             // A connection that broke halfway leaves nothing behind.
-            if (got < size || problem != null) part?.delete()
+            if (got < size || problem != null || cancelling) part?.delete()
         }
+        if (cancelling) { part?.delete(); throw Cancelled() }   // read to the end, then not kept
         problem?.let { throw it }
         if (!part!!.renameTo(target!!)) {
             part.delete()
@@ -354,6 +488,7 @@ class WifiPhone(
             Refusal("full", "There is no room left on the phone.") else null
 
     private fun mkdir(request: JSONObject, id: Any?) {
+        cancelledNow()
         val folder = resolve(request.opt("path"))
         if (folder.exists()) throw Refusal("exists", "${folder.name} is already there.")
         if (!(folder.parentFile?.isDirectory ?: false)) throw Refusal("missing", "The folder for it is not there.")
@@ -363,6 +498,7 @@ class WifiPhone(
 
     /** Files, and folders when empty. A path that isn't there counts as removed. */
     private fun remove(request: JSONObject, id: Any?) {
+        cancelledNow()
         val paths = request.optJSONArray("paths") ?: JSONArray()
         val failed = JSONObject()
         for (i in 0 until paths.length()) {
@@ -381,6 +517,7 @@ class WifiPhone(
     }
 
     private fun usage(request: JSONObject, id: Any?) {
+        cancelledNow()
         val name = request.optString("storage")
         val root = storages[name] ?: throw Refusal("missing", "There is no storage named $name.")
         answer(id, JSONObject().put("ok", true).put("capacity", root.totalSpace).put("free", root.usableSpace))

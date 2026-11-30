@@ -164,13 +164,20 @@ class WifiPhoneTest {
     private val der = ByteArray(300) { (it * 7).toByte() }        // stands in for a certificate
     private val pem = WifiComputer.derToPem(der)
     private val fp = WifiComputer.sha256Hex(der)
+    private val secret = ByteArray(32) { it.toByte() }
+    private val secretText = java.util.Base64.getEncoder().encodeToString(secret)
 
-    private fun computerFile(address: Any? = "192.168.1.20", port: Int = 50123, fingerprint: String = fp, certificate: String = pem) =
-        JSONObject().put("version", 1).put("computer", "Lantern Valley PC").put("certificate", certificate)
-            .put("fingerprint", fingerprint).put("address", address ?: JSONObject.NULL).put("port", port).toString()
+    private fun computerFile(
+        address: Any? = "192.168.1.20", port: Int = 50123, fingerprint: String = fp, certificate: String = pem,
+        network: String = "192.168.1.0/24", key: String = secretText, version: Int = 2,
+    ) = JSONObject().put("version", version).put("computer", "Lantern Valley PC").put("certificate", certificate)
+        .put("fingerprint", fingerprint).put("address", address ?: JSONObject.NULL).put("port", port)
+        .put("network", network).put("secret", key).toString()
 
     @Test fun theComputerAPairingLeft() {
-        assertEquals(WifiComputer("Lantern Valley PC", fp, "192.168.1.20", 50123), WifiComputer.parse(computerFile()))
+        val c = WifiComputer.parse(computerFile())!!
+        assertEquals(WifiComputer("Lantern Valley PC", fp, "192.168.1.20", 50123, "192.168.1.0/24", secret), c)
+        assertEquals(c, WifiComputer.fromJson(c.toJson()))          // kept in the app's storage and read back
         assertArrayEquals(der, WifiComputer.pemToDer(pem))
         // Not on a network at that sync: paired, but nowhere to connect yet.
         assertEquals(null, WifiComputer.parse(computerFile(address = null))!!.address)
@@ -178,14 +185,40 @@ class WifiPhoneTest {
 
     @Test fun pairingFilesThatAreRefused() {
         for (bad in listOf(
-            computerFile(address = "8.8.8.8"),                    // not a local network
+            computerFile(version = 1),
+            computerFile(address = "8.8.8.8", network = "8.8.8.0/24"),  // not a local network
             computerFile(address = "computer.local"),             // no names, only addresses
+            computerFile(address = "192.168.2.20"),               // not on the network it names
+            computerFile(network = "192.168.1.0"),
+            computerFile(network = "0.0.0.0/0"),                  // the whole internet
+            computerFile(network = "172.0.0.0/8"),                // wider than the private range
             computerFile(port = 70000),
             computerFile(fingerprint = "ab".repeat(32)),          // not this certificate's
             computerFile(certificate = "not a certificate"),
-            computerFile().replace("\"version\":1", "\"version\":2"),
+            computerFile(key = java.util.Base64.getEncoder().encodeToString(ByteArray(16))),
+            computerFile(key = "not base64!"),
             "not json",
         )) assertEquals(bad, null, WifiComputer.parse(bad))
+    }
+
+    @Test fun networkRanges() {
+        assertTrue(WifiComputer.inRange("10.1.2.3", "10.0.0.0/8"))
+        assertTrue(WifiComputer.inRange("192.168.1.200", "192.168.1.0/24"))
+        assertFalse(WifiComputer.inRange("192.168.2.1", "192.168.1.0/24"))
+        assertTrue(WifiComputer.inRange("172.20.0.9", "172.16.0.0/12"))
+        assertTrue(WifiComputer.isLocalRange("192.168.0.0/16") && WifiComputer.isLocalRange("169.254.0.0/16"))
+        assertFalse(WifiComputer.isLocalRange("192.0.0.0/8"))
+    }
+
+    @Test fun theOpeningMessage() {
+        // The same 56 bytes LuxTunes works out (checked with Python's hmac).
+        val random = ByteArray(16) { (100 + it).toByte() }
+        val bytes = WifiComputer.opening(secret, random, 1_796_000_000L)
+        assertEquals(56, bytes.size)
+        assertEquals(
+            "6465666768696a6b6c6d6e6f70717273000000006b0cc900069a647d3635c5f3ce0f048885b7207b97cedfb68190c7a195229dc36ef55e06",
+            bytes.joinToString("") { "%02x".format(it) },
+        )
     }
 
     @Test fun onlyLocalNetworkAddresses() {
@@ -193,5 +226,45 @@ class WifiPhoneTest {
             assertTrue(host, WifiComputer.isLocal(host))
         for (host in listOf("8.8.8.8", "172.32.0.1", "127.0.0.1", "0.0.0.0", "192.168.1", "192.168.1.256", "example.com", "1.2.3.4.5"))
             assertFalse(host, WifiComputer.isLocal(host))
+    }
+
+    // ---- A sync started on the phone ---------------------------------------------------------
+
+    @Test fun aSyncStartedOnThePhone() {
+        // A second phone, with a Host that answers like the person would.
+        val asked = mutableListOf<String>()
+        val a = PipedOutputStream(); val aIn = PipedInputStream(a, 1 shl 20)
+        val b = PipedOutputStream(); val bIn = PipedInputStream(b, 1 shl 20)
+        val out = DataOutputStream(a); val back = DataInputStream(bIn)
+        val host = object : WifiPhone.Host {
+            override fun progress(notice: JSONObject) { asked += "progress:" + notice.getString("text") }
+            override fun choices(request: JSONObject): JSONObject =
+                JSONObject().put("action", "sync").put("settings", request.getJSONObject("settings").put("sync_music", false))
+            override fun ask(request: JSONObject): String { asked += "ask"; return "keep" }
+            override fun done(request: JSONObject): Boolean { asked += "done:" + request.getInt("added"); return false }
+        }
+        val phone2 = WifiPhone(mapOf("Internal shared storage" to internal), aIn, b, host)
+        val t = Thread { try { phone2.serve() } catch (e: Throwable) { } finally { b.close() } }.apply { isDaemon = true; start() }
+
+        WifiFrames.writeJson(out, JSONObject().put("id", 1).put("op", "choices").put("settings", JSONObject().put("sync_music", true)))
+        val chosen = WifiFrames.readJson(back)
+        assertEquals("sync", chosen.getString("action"))
+        assertFalse(chosen.getJSONObject("settings").getBoolean("sync_music"))
+
+        WifiFrames.writeJson(out, JSONObject().put("type", "progress").put("step", "copying").put("text", "Copying 1 of 2 songs"))
+        WifiFrames.writeJson(out, JSONObject().put("id", 2).put("op", "ask").put("default", "keep")
+            .put("choices", JSONArray().put(JSONArray(listOf("keep", "Keep", "normal")))))
+        assertEquals("keep", WifiFrames.readJson(back).getString("choice"))
+        // Cancel Sync: the next answer says so, once.
+        phone2.cancelling = true
+        val cancelled = run { WifiFrames.writeJson(out, JSONObject().put("id", 3).put("op", "info").put("path", path("LuxTunes"))); WifiFrames.readJson(back) }
+        assertEquals("cancelled", cancelled.getString("error"))
+        WifiFrames.writeJson(out, JSONObject().put("id", 4).put("op", "info").put("path", path("LuxTunes")))
+        assertTrue(WifiFrames.readJson(back).getBoolean("ok"))
+        WifiFrames.writeJson(out, JSONObject().put("id", 5).put("op", "done").put("added", 2).put("removed", 0))
+        assertTrue(WifiFrames.readJson(back).getBoolean("ok"))
+        WifiFrames.writeJson(out, JSONObject().put("id", 0).put("op", "bye"))
+        t.join(2000)
+        assertEquals(listOf("progress:Copying 1 of 2 songs", "ask", "done:2"), asked)
     }
 }

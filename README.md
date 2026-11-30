@@ -65,10 +65,10 @@ next sync.
   shows (choose them in Settings → Tabs & Browsing, drag to reorder), Edit mode to tick several, Get Info with
   editing of song details (sent to LuxTunes at the next sync), and deleting songs from the
   phone (LuxTunes puts them back at the next sync if they're still chosen there).
-- Sync over Wi-Fi (Android 10 or newer): pair the phone with LuxTunes once over the USB
-  cable, then sync on the same network without it (Search for Phone in LuxTunes, Connect
-  in the app). Each side only accepts the other's certificate, the connection stays on the
-  local network, and it only runs while the app is open.
+- Wi-Fi Sync (Android 10 or newer): pair the phone with LuxTunes once over the USB cable,
+  then sync on the same network without it. Sync Now chooses what to sync on the phone, with
+  LuxTunes' own choices and space estimate, its questions, progress, and Cancel; Connect Only
+  lets LuxTunes run the sync. It keeps going with the screen off (with a notification).
 - Add Folder to Library moves (or copies) songs already on the phone into the library;
   they go to LuxTunes at the next sync (LuxTunes 0.8.2 or newer).
 - Picks up where you left off: the play queue, the song, and the position.
@@ -86,12 +86,12 @@ computer, over USB or your own Wi-Fi network, when you sync. The app goes online
 you choose Check for Updates (it asks first); GitHub then sees your internet address, as any
 website would.
 
-Sync over Wi-Fi pairs the phone with your computer over the USB cable: each keeps the
-other's certificate, and the phone's key stays in Android's protected key storage. The phone
-then connects only to that computer, only to an address on your local network, only after you
-tap Connect, and only while the app is open. The computer can only reach the `LuxTunes`
-folders. The app makes up a random identifier once, so LuxTunes recognizes the phone; it is
-not tied to the phone or to you.
+Wi-Fi sync pairs the phone with your computer over the USB cable: each keeps the other's
+certificate, and the phone's key stays in Android's protected key storage. The phone only
+connects when you tap Sync Now or Connect Only, only to a paired computer, and only from the
+network it was paired on; it never listens and never searches the network. The computer can
+only reach the `LuxTunes` folders. The app makes up a random identifier once, so LuxTunes
+recognizes the phone; it is not tied to the phone or to you.
 
 Radio Mix is worked out on the phone. The mix and your Radio Mix likes and dislikes are kept in
 the app's private storage (never the shared `LuxTunes` folder), and are never sent or synced.
