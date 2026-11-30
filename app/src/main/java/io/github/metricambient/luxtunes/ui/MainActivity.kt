@@ -195,8 +195,10 @@ private fun MainScreens() {
     val nav = rememberNavController()
     val entry by nav.currentBackStackEntryAsState()
     val route = entry?.destination?.route
+    // Not on the Wi-Fi sync screen either: its Sync and Disconnect buttons need the room.
     val wantMini = route != Routes.NOW && route != Routes.VIDEO &&
-        route?.startsWith(Routes.SETTINGS) != true && route?.startsWith("smart/") != true
+        route?.startsWith(Routes.SETTINGS) != true && route?.startsWith("smart/") != true &&
+        route?.startsWith("wifi/") != true
     // Leaving Now Playing: wait until it has slid away, so the bar doesn't
     // appear on top of it halfway down.
     var showMini by remember { mutableStateOf(wantMini) }

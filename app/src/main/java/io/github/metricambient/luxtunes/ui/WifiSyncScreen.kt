@@ -211,7 +211,8 @@ fun WifiComputerScreen(nav: NavHostController, fingerprint: String) {
                     }
                 }
             }
-            Spacer(Modifier.height(24.dp))
+            // Room for the floating player and sync bar, which sit over the bottom of the screen.
+            Spacer(Modifier.height(24.dp + LocalMiniSpace.current))
         }
     }
 }
@@ -356,7 +357,11 @@ private fun ChoosingScreen(nav: NavHostController, s: WifiSync.State.Connected, 
                 for (f in general) fieldItem(f, options, values, ::change, enabled = true)
             }
         }
-        Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        // Sync and Disconnect stay at the bottom, above the floating player and sync bar.
+        Row(
+            Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 16.dp + LocalMiniSpace.current),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
             // Not while the choices are too much to fit (or a new estimate is still being worked out).
             val tooBig = request.optJSONObject("estimate")?.optBoolean("too_big") ?: false
             AccentButton("Sync", enabled = !tooBig && (edits == 0 || edits == sentEdits)) {
