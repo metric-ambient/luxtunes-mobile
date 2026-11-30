@@ -10,6 +10,7 @@ import io.github.metricambient.luxtunes.data.Prefs
 import io.github.metricambient.luxtunes.data.RadioStore
 import io.github.metricambient.luxtunes.data.Repository
 import io.github.metricambient.luxtunes.data.UsbState
+import io.github.metricambient.luxtunes.data.WifiSync
 import io.github.metricambient.luxtunes.playback.DeviceWatch
 import io.github.metricambient.luxtunes.playback.PlayerConnection
 import kotlinx.coroutines.MainScope
@@ -36,6 +37,7 @@ class LuxTunesApp : Application(), ImageLoaderFactory {
         super.onCreate()
         prefs = Prefs(this)
         PlayChoices.load(this)       // each screen's Shuffle switch and shuffle-by choice
+        WifiSync.load(this)          // Wi-Fi sync on or off, and the paired computer
         repository = Repository(this, prefs)
         player = PlayerConnection(this)
         radio = RadioStore(this, repository)

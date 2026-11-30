@@ -186,9 +186,16 @@ class Repository(private val context: Context, private val prefs: Prefs) {
                 return@withLock
             }
             settleChangesFile(folder)
+            val stamp = db.meta("imported_stamp")
             importIfNew(folder)
             writeChangesFileSafely(folder)
             publish(folder, null)
+            // Wi-Fi sync: the phone's pairing file, and what the last USB sync said about the computer.
+            try {
+                WifiSync.afterRefresh(context, folder, synced = db.meta("imported_stamp") != stamp)
+            } catch (e: Exception) {
+                Log.w(TAG, "Wi-Fi sync pairing files: $e")
+            }
             // Moved off a removed SD card, and now it's back with its library: offer it again.
             val s = prefs.current
             if (s.leftSdCard && s.storage == StorageChoice.INTERNAL && LuxFolder.libraryOnCard(context)) {

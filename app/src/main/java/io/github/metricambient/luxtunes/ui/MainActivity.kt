@@ -74,21 +74,6 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent { LuxTheme { Root() } }
-        if (savedInstanceState == null) wifiCode(intent)
-    }
-
-    // The app is already open and a code is scanned with the camera app.
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        wifiCode(intent)
-    }
-
-    /** A LuxTunes Wi-Fi sync code (luxtunes://wifi-sync?…): shown for the person to confirm. */
-    private fun wifiCode(intent: Intent?) {
-        val data = intent?.data ?: return
-        if (data.scheme.equals("luxtunes", ignoreCase = true) && data.host.equals("wifi-sync", ignoreCase = true)) {
-            WifiSync.offer(data.toString())
-        }
     }
 
     override fun onStart() {
@@ -222,14 +207,6 @@ private fun MainScreens() {
         showMini = wantMini
     }
     val mini = showMini && wantMini && Morph.running == null
-    // A Wi-Fi sync code was scanned: show it.
-    val wifiShow by WifiSync.show.collectAsState()
-    LaunchedEffect(wifiShow) {
-        if (wifiShow) {
-            WifiSync.shown()
-            nav.go(Routes.SETTINGS_WIFI)
-        }
-    }
     // The floating player sits over the bottom of the screen, above its bottom bar if it
     // has one; lists leave room for it at their end.
     Box(Modifier.fillMaxSize()) {

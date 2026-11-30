@@ -11,62 +11,66 @@ import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
-import java.net.URI
-import java.net.URLDecoder
 
 /*
  * Wi-Fi sync, the phone's side (LuxTunes' docs/wifi-sync-protocol.md, version 1).
- * LuxTunes on the computer does the sync exactly as over USB; over Wi-Fi it asks the
- * phone for each step (list a folder, read or write a file, …) and the phone answers.
- * Only the LuxTunes folder of each storage is ever answered about.
+ * The phone and the computer are paired over the USB cable: each puts the public half of
+ * its certificate in the phone's LuxTunes folder during a USB sync. Over Wi-Fi, LuxTunes
+ * then does the sync exactly as over USB, asking the phone for each step (list a folder,
+ * read or write a file, …), and the phone answers, only about its LuxTunes folders.
  *
- * This file is plain Kotlin (no Android), so the tests can run it: the pairing link,
- * the messages, and answering the computer's requests. WifiSync (Android) makes the
- * encrypted connection and runs a WifiPhone on it.
+ * This file is plain Kotlin (no Android), so the tests can run it: what the computer left
+ * on the phone, the messages, and answering the computer's requests. WifiSync (Android)
+ * keeps the phone's key, makes the encrypted connection, and runs a WifiPhone on it.
  */
 
-/** What the computer's QR code holds: where it is and how to know it. */
-data class WifiLink(
-    val host: String,          // an IPv4 address on the local network
+/** The computer this phone is paired with, as the last USB sync left it (.luxtunes-wifi-computer.json). */
+data class WifiComputer(
+    val name: String,
+    val fingerprint: String,   // SHA-256 of the computer's certificate (DER), lowercase hex
+    val address: String?,      // its IPv4 address on the local network at that sync; null: it wasn't on one
     val port: Int,
-    val fingerprint: String,   // SHA-256 of the computer's certificate, lowercase hex
-    val token: String,         // the pairing key
 ) {
     companion object {
+        const val FILE = ".luxtunes-wifi-computer.json"
+        const val PHONE_FILE = ".luxtunes-wifi-phone.json"
         const val PROTOCOL = 1
 
-        /** Why a link can't be used, in words for the person. */
-        class Problem(message: String) : Exception(message)
-
         /**
-         * The link from the QR code ("luxtunes://wifi-sync?v=1&host=…&port=…&fp=…&token=…").
-         * Throws [Problem] for anything else, including an address that isn't on a local
-         * network (nothing is ever sent to the internet).
+         * The file's contents, checked: null if it can't be used. The fingerprint must be
+         * the certificate's own, and the address one on a local network (or none).
          */
-        fun parse(text: String): WifiLink {
-            val uri = try { URI(text.trim()) } catch (e: Exception) { throw Problem("This is not a LuxTunes Wi-Fi sync code.") }
-            if (!uri.scheme.equals("luxtunes", ignoreCase = true) || !uri.host.equals("wifi-sync", ignoreCase = true))
-                throw Problem("This is not a LuxTunes Wi-Fi sync code.")
-            val query = HashMap<String, String>()
-            for (pair in uri.rawQuery.orEmpty().split('&')) {
-                val at = pair.indexOf('=')
-                if (at <= 0) continue
-                val key = URLDecoder.decode(pair.substring(0, at), "UTF-8")
-                if (key !in query) query[key] = URLDecoder.decode(pair.substring(at + 1), "UTF-8")
-            }
-            if (query["v"] != PROTOCOL.toString())
-                throw Problem("This code is from a different version of LuxTunes. Update LuxTunes on the computer and this app, then try again.")
-            val host = query["host"].orEmpty()
-            if (ipv4(host) == null) throw Problem("The code does not hold a usable computer address.")
-            if (!isLocal(host)) throw Problem("The computer's address ($host) is not on a home or office network, so the app will not connect to it.")
-            val port = query["port"]?.toIntOrNull()?.takeIf { it in 1..65535 }
-                ?: throw Problem("The code does not hold a usable port.")
-            val fp = query["fp"].orEmpty()
-            if (!Regex("^[0-9a-f]{64}$").matches(fp)) throw Problem("The code does not hold a usable certificate fingerprint.")
-            val token = query["token"].orEmpty()
-            if (!Regex("^[A-Za-z0-9_-]{8,200}$").matches(token)) throw Problem("The code does not hold a usable pairing key.")
-            return WifiLink(host, port, fp, token)
+        fun parse(text: String): WifiComputer? {
+            val o = try { JSONObject(text) } catch (e: Exception) { return null }
+            if (o.optInt("version", -1) != 1) return null
+            val pem = o.optString("certificate")
+            val fp = o.optString("fingerprint")
+            if (!Regex("^[0-9a-f]{64}$").matches(fp)) return null
+            val der = pemToDer(pem) ?: return null
+            if (sha256Hex(der) != fp) return null
+            val address = if (o.isNull("address")) null else o.optString("address").takeIf { isLocal(it) } ?: return null
+            val port = o.optInt("port", -1).takeIf { it in 1..65535 } ?: return null
+            val name = o.optString("computer").trim().take(100).ifEmpty { "your computer" }
+            return WifiComputer(name, fp, address, port)
         }
+
+        /** "-----BEGIN CERTIFICATE-----…" -> its DER bytes (the first certificate), or null. */
+        fun pemToDer(pem: String): ByteArray? {
+            val begin = pem.indexOf("-----BEGIN CERTIFICATE-----")
+            val end = pem.indexOf("-----END CERTIFICATE-----")
+            if (begin < 0 || end < begin) return null
+            val body = pem.substring(begin + 27, end).filter { !it.isWhitespace() }
+            return try { java.util.Base64.getDecoder().decode(body) } catch (e: IllegalArgumentException) { null }
+        }
+
+        /** DER bytes -> PEM text, as LuxTunes reads it. */
+        fun derToPem(der: ByteArray): String =
+            "-----BEGIN CERTIFICATE-----\n" +
+                java.util.Base64.getEncoder().encodeToString(der).chunked(64).joinToString("\n") +
+                "\n-----END CERTIFICATE-----\n"
+
+        fun sha256Hex(bytes: ByteArray): String =
+            java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 
         /** "192.168.1.20" -> its four bytes; null if it isn't exactly an IPv4 address. */
         fun ipv4(text: String): ByteArray? {

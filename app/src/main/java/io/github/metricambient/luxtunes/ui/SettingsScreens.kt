@@ -175,8 +175,8 @@ fun LibrarySettingsScreen(nav: NavHostController) {
         ButtonWithHelp(
             "Sync over Wi-Fi…",
             "Sync with LuxTunes on your computer without a cable, when the phone and the computer are " +
-                "on the same Wi-Fi network (Android 10 or newer). On the computer, in LuxTunes, " +
-                "choose File → Sync Phone over Wi-Fi…, then scan the code it shows with this phone's camera app.",
+                "on the same network (Android 10 or newer). Turn it on there, then pair the phone with " +
+                "the computer once by syncing over the USB cable.",
         ) { nav.go(Routes.SETTINGS_WIFI) }
         ButtonWithHelp(
             "Rename Library…",
@@ -589,11 +589,12 @@ fun AboutScreen(nav: NavHostController) {
                 "analytics, and no tracking. Your music, ratings, plays, and playlists stay on this " +
                 "phone and go only to your own computer, over the USB cable or your own Wi-Fi network, " +
                 "when you sync.\n\n" +
-                "Sync over Wi-Fi connects only to an address on your local network, only to the computer " +
-                "whose code you scanned (its certificate must match the code), only after you tap Connect, " +
-                "and only while the app is open. The computer can only reach the LuxTunes folders. The app " +
-                "makes up a random identifier once, so LuxTunes recognizes the phone next time; it is not " +
-                "tied to the phone or to you.\n\n" +
+                "Sync over Wi-Fi, when you turn it on, pairs the phone with your computer over the USB " +
+                "cable: each keeps the other's certificate. The phone's key stays in Android's protected key " +
+                "storage. The phone then connects only to that computer, only to an address on your local " +
+                "network, only after you tap Connect, and only while the app is open. The computer can only " +
+                "reach the LuxTunes folders. The app makes up a random identifier once, so LuxTunes " +
+                "recognizes the phone; it is not tied to the phone or to you.\n\n" +
                 "The app goes online only when you choose Check for Updates (and it asks first). " +
                 "It then asks github.com for the newest version, and downloads it if you say so. " +
                 "Like any website, GitHub sees your internet address when that happens; nothing " +

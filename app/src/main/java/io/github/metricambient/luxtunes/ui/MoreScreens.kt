@@ -136,17 +136,18 @@ private val HELP: List<Pair<String, String>> = listOf(
         "Settings → Library & Sync shows what's waiting to go back. Rename Library there gives " +
         "the library a new name, which goes to LuxTunes at the next sync too.",
     "Syncing over Wi-Fi" to
-        "With the phone and the computer on the same Wi-Fi network, you can sync without a cable " +
-        "(Android 10 or newer):\n\n" +
-        "1. On the computer, in LuxTunes, choose File → Sync Phone over Wi-Fi…. A code appears.\n" +
-        "2. Scan it with the phone's camera app and open the link it finds (or open Settings → " +
-        "Library & Sync → Sync over Wi-Fi… first, to see the steps).\n" +
-        "3. Check the computer's address and tap Connect.\n" +
-        "4. Sync the phone in LuxTunes as you would over USB. Keep the app on screen until it " +
-        "finishes; the screen stays on meanwhile.\n\n" +
+        "With the phone and the computer on the same network, you can sync without a cable " +
+        "(Android 10 or newer). They're paired once, by cable:\n\n" +
+        "1. Open Settings → Library & Sync → Sync over Wi-Fi… and tap Turn On Wi-Fi Sync.\n" +
+        "2. Connect the phone by USB. In LuxTunes, tick \u201cSync this phone over Wi-Fi\u201d on the " +
+        "phone's Summary, and sync. The computer's name then shows on the Sync over Wi-Fi screen.\n\n" +
+        "To sync over Wi-Fi after that: in LuxTunes, choose Devices → Network Device → Search for " +
+        "Phone, then tap Connect on the phone, and sync as you would over USB. Keep the app on " +
+        "screen until it finishes; the screen stays on meanwhile.\n\n" +
         "The connection ends when LuxTunes is done, when you tap Disconnect, when the app goes to " +
-        "the background, or when the phone leaves the Wi-Fi network. Each code works once: for the " +
-        "next sync, show a new one on the computer.",
+        "the background, or when the phone leaves the Wi-Fi network. If the computer's address " +
+        "changes (a new network, say), sync once by cable to update it. Turning Wi-Fi sync off " +
+        "forgets the computer.",
     "Playing music" to
         "Tap a song to play it (Settings → Tabs & Browsing → Default Song Action decides what plays: the " +
         "list from that song, just that song, or the list shuffled).\n\n" +

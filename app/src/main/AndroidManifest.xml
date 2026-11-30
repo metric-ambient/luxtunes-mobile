@@ -21,7 +21,7 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <!-- Settings > Check for Updates, only after the user says yes; and Sync over Wi-Fi,
-         only to the computer on the local network whose code the user scanned. -->
+         only to the computer on the local network it was paired with by cable. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Sync over Wi-Fi: noticing when the phone leaves the Wi-Fi network. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -52,13 +52,6 @@
             <intent-filter>
                 <action android:name="android.intent.action.MUSIC_PLAYER" />
                 <category android:name="android.intent.category.DEFAULT" />
-            </intent-filter>
-            <!-- The code LuxTunes shows for Sync over Wi-Fi, scanned with the camera app. -->
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="luxtunes" android:host="wifi-sync" />
             </intent-filter>
         </activity>
 

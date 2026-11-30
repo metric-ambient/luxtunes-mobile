@@ -18,7 +18,7 @@ import java.io.PipedInputStream
 import java.io.PipedOutputStream
 
 /**
- * Wi-Fi sync, the phone's side (WifiPhone, WifiLink), with this test playing LuxTunes on
+ * Wi-Fi sync, the phone's side (WifiPhone, WifiComputer), with this test playing LuxTunes on
  * the computer: the same requests LuxTunes sends (docs/wifi-sync-protocol.md), over
  * pipes instead of an encrypted connection.
  */
@@ -159,40 +159,39 @@ class WifiPhoneTest {
         assertEquals(null, ended)
     }
 
-    // ---- The code LuxTunes shows ----------------------------------------------------------
+    // ---- What a USB sync left about the computer ------------------------------------------------
 
-    private val fp = "ab".repeat(32)
+    private val der = ByteArray(300) { (it * 7).toByte() }        // stands in for a certificate
+    private val pem = WifiComputer.derToPem(der)
+    private val fp = WifiComputer.sha256Hex(der)
 
-    @Test fun aCodeFromTheComputer() {
-        val link = WifiLink.parse("luxtunes://wifi-sync?v=1&host=192.168.1.20&port=50123&fp=$fp&token=Abc_def-1234567890")
-        assertEquals(WifiLink("192.168.1.20", 50123, fp, "Abc_def-1234567890"), link)
+    private fun computerFile(address: Any? = "192.168.1.20", port: Int = 50123, fingerprint: String = fp, certificate: String = pem) =
+        JSONObject().put("version", 1).put("computer", "Lantern Valley PC").put("certificate", certificate)
+            .put("fingerprint", fingerprint).put("address", address ?: JSONObject.NULL).put("port", port).toString()
+
+    @Test fun theComputerAPairingLeft() {
+        assertEquals(WifiComputer("Lantern Valley PC", fp, "192.168.1.20", 50123), WifiComputer.parse(computerFile()))
+        assertArrayEquals(der, WifiComputer.pemToDer(pem))
+        // Not on a network at that sync: paired, but nowhere to connect yet.
+        assertEquals(null, WifiComputer.parse(computerFile(address = null))!!.address)
+    }
+
+    @Test fun pairingFilesThatAreRefused() {
+        for (bad in listOf(
+            computerFile(address = "8.8.8.8"),                    // not a local network
+            computerFile(address = "computer.local"),             // no names, only addresses
+            computerFile(port = 70000),
+            computerFile(fingerprint = "ab".repeat(32)),          // not this certificate's
+            computerFile(certificate = "not a certificate"),
+            computerFile().replace("\"version\":1", "\"version\":2"),
+            "not json",
+        )) assertEquals(bad, null, WifiComputer.parse(bad))
     }
 
     @Test fun onlyLocalNetworkAddresses() {
         for (host in listOf("10.0.0.5", "172.16.3.4", "172.31.255.1", "192.168.0.1", "169.254.10.10"))
-            assertTrue(host, WifiLink.isLocal(host))
+            assertTrue(host, WifiComputer.isLocal(host))
         for (host in listOf("8.8.8.8", "172.32.0.1", "127.0.0.1", "0.0.0.0", "192.168.1", "192.168.1.256", "example.com", "1.2.3.4.5"))
-            assertFalse(host, WifiLink.isLocal(host))
-    }
-
-    @Test fun codesThatAreRefused() {
-        val good = "luxtunes://wifi-sync?v=1&host=192.168.1.20&port=50123&fp=$fp&token=Abc_def-1234567890"
-        for (bad in listOf(
-            good.replace("v=1", "v=2"),
-            good.replace("192.168.1.20", "8.8.8.8"),
-            good.replace("192.168.1.20", "computer.local"),
-            good.replace("port=50123", "port=70000"),
-            good.replace("fp=$fp", "fp=1234"),
-            good.replace("token=Abc_def-1234567890", "token="),
-            good.replace("wifi-sync", "other"),
-            "https://example.com/?v=1",
-        )) {
-            try {
-                WifiLink.parse(bad)
-                throw AssertionError("accepted $bad")
-            } catch (e: WifiLink.Companion.Problem) {
-                // refused, as it should be
-            }
-        }
+            assertFalse(host, WifiComputer.isLocal(host))
     }
 }
