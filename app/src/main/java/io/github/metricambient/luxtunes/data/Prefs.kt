@@ -109,6 +109,8 @@ data class AppSettings(
     val audiobookPitchFix: Boolean = true,
     val podcastSpeed: Float = 1f,
     val podcastPitchFix: Boolean = true,
+    // Podcasts: Subscribe, Refresh, and Download go online without asking each time (off until turned on)
+    val podcastsWithoutAsking: Boolean = false,
     val replayGain: ReplayGain = ReplayGain.OFF,
     val forceMono: Boolean = false,
     // Playback → Calls and Other Apps
@@ -191,6 +193,7 @@ class Prefs(context: Context) {
             audiobookPitchFix = sp.getBoolean("audiobookPitchFix", d.audiobookPitchFix),
             podcastSpeed = sp.getFloat("podcastSpeed", d.podcastSpeed).coerceIn(0.5f, 2f),
             podcastPitchFix = sp.getBoolean("podcastPitchFix", d.podcastPitchFix),
+            podcastsWithoutAsking = sp.getBoolean("podcastsWithoutAsking", d.podcastsWithoutAsking),
             replayGain = enumOf(sp.getString("replayGain", null), d.replayGain),
             forceMono = sp.getBoolean("forceMono", d.forceMono),
             pauseOnCall = sp.getBoolean("pauseOnCall", d.pauseOnCall),
@@ -274,6 +277,7 @@ class Prefs(context: Context) {
             .putBoolean("audiobookPitchFix", s.audiobookPitchFix)
             .putFloat("podcastSpeed", s.podcastSpeed)
             .putBoolean("podcastPitchFix", s.podcastPitchFix)
+            .putBoolean("podcastsWithoutAsking", s.podcastsWithoutAsking)
             .putString("replayGain", s.replayGain.name)
             .putBoolean("forceMono", s.forceMono)
             .putBoolean("pauseOnCall", s.pauseOnCall)

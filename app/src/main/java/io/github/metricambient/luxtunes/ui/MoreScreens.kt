@@ -157,6 +157,24 @@ private val HELP: List<Pair<String, String>> = listOf(
         "The phone only connects from the network it was paired on. If the computer's address or the " +
         "network changes, sync once by cable. Forget This Computer (in a computer's menu) stops it " +
         "from ever syncing with this phone over Wi-Fi.",
+    "Podcasts" to
+        "You can subscribe to podcasts on the phone, as in LuxTunes. At the top of the Podcasts tab:\n" +
+        "• Subscribe to Podcast: paste the podcast's feed address (its RSS link, usually on the " +
+        "podcast's website). The app reads the feed, remembers every episode it lists, and downloads " +
+        "the newest one.\n" +
+        "• Refresh Podcasts: checks every podcast you subscribe to and downloads the episodes that are " +
+        "new since the last check. Older ones are not downloaded by themselves.\n\n" +
+        "Open a podcast and tap All Episodes to see every episode its feed offers, newest first. " +
+        "Tap the download button beside one to get it, tap an episode to read its description, or " +
+        "Unsubscribe. Unsubscribing keeps the episodes you downloaded, and an episode you delete is " +
+        "not downloaded again by a refresh.\n\n" +
+        "The app only goes online when you tap, and it asks first (Settings → Tabs & Browsing → " +
+        "Podcasts can allow it without asking). Nothing is checked in the background or when the app " +
+        "opens. Downloads go on with the screen off; the bar above the floating player shows them, " +
+        "with Cancel.\n\n" +
+        "Episodes go into the LuxTunes folder, where LuxTunes would put them, and go to LuxTunes on " +
+        "your computer at the next sync, with your subscriptions. The podcasts you subscribe to in " +
+        "LuxTunes show here too, and Refresh Podcasts checks them as well.",
     "Playing music" to
         "Tap a song to play it (Settings → Tabs & Browsing → Default Song Action decides what plays: the " +
         "list from that song, just that song, or the list shuffled).\n\n" +

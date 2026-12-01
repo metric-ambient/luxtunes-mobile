@@ -62,6 +62,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavHostController
+import io.github.metricambient.luxtunes.data.Podcasts
 import io.github.metricambient.luxtunes.data.WifiSync
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -648,12 +649,36 @@ val SYNC_BAR = 46.dp
 /**
  * While a Wi-Fi sync runs: what it is doing and a progress bar, hovering above the floating
  * player (and on the sync screen and in Now Playing). Then the computer's result for a few
- * seconds. Tapping it opens the computer's sync screen. Nothing shows when no sync runs.
+ * seconds. Tapping it opens the computer's sync screen. The same bar shows a podcast refresh
+ * or download (with Cancel); tapping it opens that podcast's All Episodes. A Wi-Fi sync
+ * comes first if both run. Nothing shows when neither runs. `onOpen` gets the screen's route.
  */
 @Composable
 fun SyncBar(onOpen: (String) -> Unit, modifier: Modifier = Modifier) {
-    val b by WifiSync.banner.collectAsState()
-    val bar = b ?: return
+    val wifi by WifiSync.banner.collectAsState()
+    val podcast by Podcasts.bar.collectAsState()
+    val w = wifi
+    if (w != null) {
+        val progress = when {
+            w.idle -> 0f
+            w.finished -> 1f
+            w.total > 0 -> (w.done.toFloat() / w.total).coerceIn(0f, 1f)
+            else -> null
+        }
+        FloatingBar(w.text, progress, modifier, onClick = { onOpen(Routes.wifiSync(w.fingerprint)) })
+        return
+    }
+    val p = podcast ?: return
+    FloatingBar(
+        p.text, p.progress, modifier,
+        onClick = p.feedUrl?.let { url -> { onOpen(Routes.podcast(url)) } },
+        onCancel = if (p.finished) null else ({ Podcasts.cancel() }),
+    )
+}
+
+/** The floating bar itself: a line of text (and Cancel), and a progress bar (null: it moves by itself). */
+@Composable
+private fun FloatingBar(text: String, progress: Float?, modifier: Modifier, onClick: (() -> Unit)?, onCancel: (() -> Unit)? = null) {
     val shape = RoundedCornerShape(14.dp)
     Column(
         modifier
@@ -662,20 +687,22 @@ fun SyncBar(onOpen: (String) -> Unit, modifier: Modifier = Modifier) {
             .shadow(8.dp, shape)
             .clip(shape)
             .background(Lux.raised)
-            .clickable(onClickLabel = "Open Wi-Fi sync") { onOpen(bar.fingerprint) }
+            .let { if (onClick != null) it.clickable(onClickLabel = "Open", onClick = onClick) else it }
             .padding(horizontal = 14.dp),
         verticalArrangement = Arrangement.Center,
     ) {
-        Text(bar.text, color = Lux.text, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Spacer(Modifier.height(5.dp))
-        when {
-            bar.idle -> LinearProgressIndicator(progress = { 0f }, color = Lux.accent, trackColor = Lux.panel, modifier = Modifier.fillMaxWidth())
-            bar.finished -> LinearProgressIndicator(progress = { 1f }, color = Lux.accent, trackColor = Lux.panel, modifier = Modifier.fillMaxWidth())
-            bar.total > 0 -> LinearProgressIndicator(
-                progress = { (bar.done.toFloat() / bar.total).coerceIn(0f, 1f) },
-                color = Lux.accent, trackColor = Lux.panel, modifier = Modifier.fillMaxWidth(),
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(text, color = Lux.text, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            if (onCancel != null) Text(
+                "Cancel", color = Lux.accent, fontSize = 13.sp, fontWeight = FontWeight.Medium,
+                modifier = Modifier.clickable(onClick = onCancel).padding(start = 12.dp),
             )
-            else -> LinearProgressIndicator(color = Lux.accent, trackColor = Lux.panel, modifier = Modifier.fillMaxWidth())
+        }
+        Spacer(Modifier.height(5.dp))
+        if (progress != null) {
+            LinearProgressIndicator(progress = { progress }, color = Lux.accent, trackColor = Lux.panel, modifier = Modifier.fillMaxWidth())
+        } else {
+            LinearProgressIndicator(color = Lux.accent, trackColor = Lux.panel, modifier = Modifier.fillMaxWidth())
         }
     }
 }

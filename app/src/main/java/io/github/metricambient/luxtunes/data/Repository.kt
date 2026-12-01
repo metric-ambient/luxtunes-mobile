@@ -109,7 +109,7 @@ data class LibraryState(
  *  - Playlist changes (format v2) travel the same way, as PlaylistEdits.
  */
 class Repository(private val context: Context, private val prefs: Prefs) {
-    private val db = AppDatabase(context)
+    internal val db = AppDatabase(context)        // Podcasts reads and writes its tables too
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val lock = Mutex()
 
@@ -375,6 +375,8 @@ class Repository(private val context: Context, private val prefs: Prefs) {
                 PlaylistEdit.NEW,
             )
             db.setMeta("phone_imports", info["phone_imports"])
+            db.setMeta("podcast_feeds", info["podcast_feeds"])
+            settlePodcastSubscriptions(info["podcast_feeds"] == "1")
             // Details edited on the phone: a LuxTunes that takes them has them in this
             // library.db now; an older one ignored them, so they're sent again.
             val takenEdits = tagEdits.values.filter { it.state == PlaylistEdit.DELIVERED }.map { it.id }
@@ -411,8 +413,28 @@ class Repository(private val context: Context, private val prefs: Prefs) {
             coverThere.clear()                       // the sync may have added or replaced covers
             context.imageLoader.memoryCache?.clear()  // …so pictures are loaded again
             Log.i(TAG, "imported library.db: ${libraryTracks.size} songs, synced ${info["synced_at"]}")
+            Podcasts.reload()
         } finally {
             copy.delete()
+        }
+    }
+
+    /**
+     * Subscribe and unsubscribe made on the phone are done once library.db shows them
+     * (the feed is there, or is gone). A LuxTunes without podcast_feeds keeps nothing
+     * of them: subscriptions stay on the phone, and an unsubscribe has nothing left to do.
+     * Then what the phone read about feeds no longer subscribed anywhere is forgotten.
+     */
+    private fun settlePodcastSubscriptions(supported: Boolean) {
+        val library = db.libraryFeeds().mapNotNull { it["url"] as? String }.toSet()
+        val done = db.podcastSubscriptions().filter { (url, sub) ->
+            if (supported) (sub.first == "subscribe") == (url in library) else sub.first == "unsubscribe"
+        }.keys
+        db.deletePodcastSubscriptions(done)
+        val subscribed = library + db.podcastSubscriptions().filter { it.value.first == "subscribe" }.keys
+        for (f in db.phoneFeeds()) {
+            val url = f["url"] as? String ?: continue
+            if (url !in subscribed) db.deletePhoneFeed(url)
         }
     }
 
@@ -482,14 +504,20 @@ class Repository(private val context: Context, private val prefs: Prefs) {
         val added = if (v2) db.loadPhoneTrackRows().filter { it.second != PlaylistEdit.DELIVERED } else emptyList()
         val edited = if (v2) tagEdits.values.filter { it.state != PlaylistEdit.DELIVERED }.sortedBy { it.id } else emptyList()
         val newName = if (v2) db.meta("library_name_phone") else null
+        // Podcast subscriptions only go to a LuxTunes that keeps them (info.podcast_feeds).
+        val subs = if (v2 && db.meta("podcast_feeds") == "1") {
+            db.podcastSubscriptions().map { (url, sub) -> ChangesJson.subscriptionEntry(url, sub.first, sub.second) }
+        } else emptyList()
         val text = ChangesJson.build(
             entries, db.meta("library_id"), if (v2) waiting.map { ChangesJson.playlistEntry(it) } else null, eqJson,
             if (v2) added.map { ChangesJson.addedTrackEntry(it.first) } else null,
             if (v2) edited.map { TagFields.entry(it) } else null,
             newName,
+            subs,
         )
         val current = if (file.isFile) runCatching { file.readText() }.getOrNull() else null
         if (entries.isEmpty() && waiting.isEmpty() && eqJson == null && added.isEmpty() && edited.isEmpty() && newName == null &&
+            subs.isEmpty() &&
             (current == null || ChangesJson.isEmptied(current))
         ) return
         if (text != current) {
@@ -946,6 +974,32 @@ class Repository(private val context: Context, private val prefs: Prefs) {
             }
             _adding.value = Adding(files.size, files.size, rows.size, skipped, failed, true, moving)
         }
+    }
+
+    // ---- Podcast episodes downloaded on the phone -----------------------------------------
+
+    /** The LuxTunes folder (null: none found yet). */
+    fun libraryFolder(): File? = _state.value.folder
+
+    /** Every song's path in the library, in lower case (a new file must not take one). */
+    fun pathsInUse(): Set<String> = libraryTracks.map { it.path.lowercase() }.toSet()
+
+    /** A new 16-hex-digit ID, as songs added on the phone get. */
+    fun newTrackId(): String = newId()
+
+    /** An episode downloaded on the phone joins the library, and goes to LuxTunes at the next sync. */
+    suspend fun addDownloaded(row: Map<String, Any?>) = lock.withLock {
+        ensureLoaded()
+        db.addPhoneTracks(listOf(row))
+        libraryTracks = withPhoneTracks(db.loadTracks())
+        val folder = _state.value.folder
+        if (folder != null) writeChangesFileSafely(folder)
+        publish(folder, _state.value.message)
+    }
+
+    /** A subscription changed on the phone: into changes.json soon. */
+    fun podcastsChanged() {
+        scope.launch { lock.withLock { catchUpSoon() } }
     }
 
     // ---- Editing song details (Get Info → Edit) ---------------------------------------------

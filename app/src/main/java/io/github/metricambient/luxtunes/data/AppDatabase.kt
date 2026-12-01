@@ -33,7 +33,7 @@ data class PlaylistEdit(
  * (`playlist_edits`). The copy is replaced whenever LuxTunes writes a new
  * library.db; the other two only shrink once LuxTunes has taken the changes.
  */
-class AppDatabase(context: Context) : SQLiteOpenHelper(context, "app.db", null, 9) {
+class AppDatabase(context: Context) : SQLiteOpenHelper(context, "app.db", null, 10) {
 
     override fun onCreate(db: SQLiteDatabase) {
         createLibraryTables(db)
@@ -47,6 +47,7 @@ class AppDatabase(context: Context) : SQLiteOpenHelper(context, "app.db", null, 
         createEditTable(db)
         createPhoneTrackTable(db)
         createTagEditTable(db)
+        createPodcastTables(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -85,6 +86,11 @@ class AppDatabase(context: Context) : SQLiteOpenHelper(context, "app.db", null, 
             addColumn(db, "phone_tracks", "artists")
             db.delete("meta", "key = ?", arrayOf("imported_stamp"))
         }
+        if (oldVersion < 10) {
+            // Podcasts on the phone. Take library.db in again (its podcast_feeds).
+            createPodcastTables(db)
+            db.delete("meta", "key = ?", arrayOf("imported_stamp"))
+        }
     }
 
     /** Add a column unless the table already has it. */
@@ -118,6 +124,25 @@ class AppDatabase(context: Context) : SQLiteOpenHelper(context, "app.db", null, 
     private fun createPhoneTrackTable(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE IF NOT EXISTS phone_tracks (id TEXT PRIMARY KEY, path TEXT NOT NULL, artwork TEXT, " +
             TRACK_COLUMNS.joinToString(", ") + ", state INTEGER, created INTEGER)")
+    }
+
+    /**
+     * Podcasts: LuxTunes' subscriptions and the episodes their feeds list (a copy from
+     * library.db, replaced at each sync); what the phone read itself (phone_podcast_*);
+     * subscribe and unsubscribe made on the phone, waiting to go to LuxTunes; and, for an
+     * episode downloaded on the phone, its feed, its guid, its date, and its description.
+     */
+    private fun createPodcastTables(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS podcast_feeds (url TEXT PRIMARY KEY, title TEXT, author TEXT, " +
+            "description TEXT, image_url TEXT, added TEXT)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS podcast_episodes (feed_url TEXT, guid TEXT, title TEXT, description TEXT, " +
+            "url TEXT, published TEXT, size INTEGER, duration INTEGER, track_id TEXT, PRIMARY KEY (feed_url, guid))")
+        db.execSQL("CREATE TABLE IF NOT EXISTS phone_podcast_feeds (url TEXT PRIMARY KEY, title TEXT, author TEXT, " +
+            "description TEXT, image_url TEXT, last_checked TEXT, last_error TEXT)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS phone_podcast_episodes (feed_url TEXT, guid TEXT, title TEXT, description TEXT, " +
+            "url TEXT, published TEXT, size INTEGER, duration INTEGER, kind TEXT, track_id TEXT, PRIMARY KEY (feed_url, guid))")
+        db.execSQL("CREATE TABLE IF NOT EXISTS podcast_subscriptions (url TEXT PRIMARY KEY, action TEXT, title TEXT, created INTEGER)")
+        for (c in PHONE_PODCAST_COLUMNS) addColumn(db, "phone_tracks", c)
     }
 
     private fun createEditTable(db: SQLiteDatabase) {
@@ -213,6 +238,16 @@ class AppDatabase(context: Context) : SQLiteOpenHelper(context, "app.db", null, 
                 if ("reference_playlists" in tables) {
                     copyRows(src, db, "reference_playlists", listOf("id", "name", "is_smart", "is_folder"))
                     copyRows(src, db, "reference_items", listOf("playlist_id", "track_id"))
+                }
+                // LuxTunes' podcast subscriptions (info.podcast_feeds = "1").
+                db.delete("podcast_feeds", null, null)
+                db.delete("podcast_episodes", null, null)
+                if ("podcast_feeds" in tables) {
+                    copyRows(src, db, "podcast_feeds", listOf("url", "title", "author", "description", "image_url", "added"))
+                }
+                if ("podcast_episodes" in tables) {
+                    copyRows(src, db, "podcast_episodes", listOf("feed_url", "guid", "title", "description", "url",
+                        "published", "size", "duration", "track_id"))
                 }
                 db.setTransactionSuccessful()
             } finally {
@@ -558,7 +593,126 @@ class AppDatabase(context: Context) : SQLiteOpenHelper(context, "app.db", null, 
         }
     }
 
+    // ---- Podcasts -----------------------------------------------------------------------
+
+    /** Every row of a table, column name to value (for the podcast tables, which are small). */
+    private fun rows(sql: String, args: Array<String>? = null): List<Map<String, Any?>> {
+        val out = ArrayList<Map<String, Any?>>()
+        readableDatabase.rawQuery(sql, args).use { c ->
+            while (c.moveToNext()) {
+                val row = HashMap<String, Any?>()
+                c.columnNames.forEachIndexed { i, n ->
+                    row[n] = when (c.getType(i)) {
+                        Cursor.FIELD_TYPE_INTEGER -> c.getLong(i)
+                        Cursor.FIELD_TYPE_FLOAT -> c.getDouble(i)
+                        Cursor.FIELD_TYPE_STRING -> c.getString(i)
+                        else -> null
+                    }
+                }
+                out += row
+            }
+        }
+        return out
+    }
+
+    /** LuxTunes' subscriptions (from the last library.db). */
+    fun libraryFeeds(): List<Map<String, Any?>> = rows("SELECT * FROM podcast_feeds")
+
+    /** What the phone read from each feed itself. */
+    fun phoneFeeds(): List<Map<String, Any?>> = rows("SELECT * FROM phone_podcast_feeds")
+
+    /** Subscribe and unsubscribe made on the phone: url to (action, title). */
+    fun podcastSubscriptions(): Map<String, Pair<String, String?>> =
+        rows("SELECT url, action, title FROM podcast_subscriptions ORDER BY created").associate {
+            (it["url"] as String) to ((it["action"] as? String ?: "subscribe") to (it["title"] as? String))
+        }
+
+    fun setPodcastSubscription(url: String, action: String, title: String?) {
+        writableDatabase.insertWithOnConflict("podcast_subscriptions", null, ContentValues().apply {
+            put("url", url); put("action", action); put("title", title); put("created", System.currentTimeMillis())
+        }, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    fun deletePodcastSubscriptions(urls: Collection<String>) = inOneGo { db ->
+        for (u in urls) db.delete("podcast_subscriptions", "url = ?", arrayOf(u))
+    }
+
+    /** A feed the phone just read (or tried to: `error`). */
+    fun savePhoneFeed(url: String, title: String?, author: String?, description: String?, imageUrl: String?,
+                      checked: String, error: String?) {
+        val v = ContentValues().apply { put("url", url); put("last_checked", checked); put("last_error", error) }
+        val db = writableDatabase
+        if (title == null) {
+            // Only the outcome changed (it could not be read): keep what was read before.
+            if (db.update("phone_podcast_feeds", v, "url = ?", arrayOf(url)) == 0) {
+                db.insert("phone_podcast_feeds", null, v)
+            }
+            return
+        }
+        v.put("title", title); v.put("author", author); v.put("description", description); v.put("image_url", imageUrl)
+        db.insertWithOnConflict("phone_podcast_feeds", null, v, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    /** Forget a feed the phone read, and the episodes it listed (downloaded episodes stay in the library). */
+    fun deletePhoneFeed(url: String) = inOneGo { db ->
+        db.delete("phone_podcast_feeds", "url = ?", arrayOf(url))
+        db.delete("phone_podcast_episodes", "feed_url = ?", arrayOf(url))
+    }
+
+    /** A feed's episodes: LuxTunes' list with what the phone read laid over it. */
+    fun podcastEpisodes(url: String): List<Map<String, Any?>> {
+        val merged = LinkedHashMap<String, Map<String, Any?>>()
+        for (r in rows("SELECT * FROM podcast_episodes WHERE feed_url = ?", arrayOf(url))) merged[r["guid"].toString()] = r
+        for (r in rows("SELECT * FROM phone_podcast_episodes WHERE feed_url = ?", arrayOf(url))) {
+            val guid = r["guid"].toString()
+            val old = merged[guid]
+            // Downloaded on either side: keep that.
+            merged[guid] = if (old != null && r["track_id"] == null) r + ("track_id" to old["track_id"]) else r
+        }
+        return merged.values.toList()
+    }
+
+    /** The guids of every episode a feed has listed so far (on the computer or here). */
+    fun knownGuids(url: String): Set<String> =
+        (rows("SELECT guid FROM podcast_episodes WHERE feed_url = ?", arrayOf(url)) +
+            rows("SELECT guid FROM phone_podcast_episodes WHERE feed_url = ?", arrayOf(url)))
+            .mapNotNull { it["guid"] as? String }.toSet()
+
+    /** The episodes a feed lists now (new ones added, known ones updated; downloads kept). */
+    fun savePhoneEpisodes(url: String, episodes: List<PodcastFeed.Episode>) = inOneGo { db ->
+        for (e in episodes) {
+            val v = ContentValues().apply {
+                put("title", e.title); put("description", e.description); put("url", e.url)
+                put("published", e.published); put("size", e.size); put("duration", e.duration); put("kind", e.kind)
+            }
+            if (db.update("phone_podcast_episodes", v, "feed_url = ? AND guid = ?", arrayOf(url, e.guid)) == 0) {
+                v.put("feed_url", url); v.put("guid", e.guid)
+                db.insert("phone_podcast_episodes", null, v)
+            }
+        }
+    }
+
+    fun setEpisodeTrack(url: String, guid: String, trackId: String) {
+        writableDatabase.update("phone_podcast_episodes", ContentValues().apply { put("track_id", trackId) },
+            "feed_url = ? AND guid = ?", arrayOf(url, guid))
+    }
+
+    /** Which feed each downloaded episode came from: song ID to feed address. */
+    fun episodeFeeds(): Map<String, String> {
+        val out = HashMap<String, String>()
+        for (t in listOf("podcast_episodes", "phone_podcast_episodes")) {
+            for (r in rows("SELECT track_id, feed_url FROM $t WHERE track_id IS NOT NULL")) {
+                val id = r["track_id"] as? String ?: continue
+                out[id.uppercase()] = r["feed_url"] as? String ?: continue
+            }
+        }
+        return out
+    }
+
     companion object {
+        /** An episode downloaded on the phone: these go to LuxTunes too (changes.json). */
+        val PHONE_PODCAST_COLUMNS = listOf("podcast_feed", "podcast_guid", "description", "release_date")
+
         /** The library.db song columns the app keeps (format v2: everything a smart rule can test). */
         val TRACK_COLUMNS = listOf(
             "media_kind", "name", "artist", "album_artist", "album", "genre", "composer", "grouping",

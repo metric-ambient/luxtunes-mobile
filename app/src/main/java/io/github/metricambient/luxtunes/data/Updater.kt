@@ -26,8 +26,11 @@ object Updater {
     private const val MAX_ANSWER = 4L * 1024 * 1024          // the release's JSON
     private const val MAX_APK = 200L * 1024 * 1024
 
+    /** Each release has one APK, always under this name (the version is in the release's tag). */
+    const val APK_NAME = "LuxTunes-Mobile.apk"
+
     data class Release(
-        val tag: String, val build: Int, val apkUrl: String, val notes: String,
+        val tag: String, val version: String, val apkUrl: String, val notes: String,
         val size: Long = 0, val sha256: String = "",
     )
 
@@ -71,10 +74,31 @@ object Updater {
         }
     }
 
-    /** This copy's build number (the GitHub run that built it). */
-    @Suppress("DEPRECATION")
-    fun installedBuild(context: Context): Int =
-        context.packageManager.getPackageInfo(context.packageName, 0).versionCode
+    /** This copy's version ("0.9.7"), or "dev" for a test build. */
+    fun installedVersion(context: Context): String =
+        context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "dev"
+
+    /** "v0.9.10" → [0, 9, 10]; null if it is not a version (a test build's "dev"). */
+    fun versionParts(text: String): List<Int>? {
+        val parts = text.trim().removePrefix("v").split('.')
+        if (parts.isEmpty() || parts.any { it.isEmpty() }) return null
+        return parts.map { it.toIntOrNull() ?: return null }
+    }
+
+    /**
+     * Is the release (its tag) newer than this copy? A test build ("dev") is offered any
+     * release; a tag that is not a version is never offered.
+     */
+    fun isNewer(tag: String, installed: String): Boolean {
+        val t = versionParts(tag) ?: return false
+        val i = versionParts(installed) ?: return true
+        for (k in 0 until maxOf(t.size, i.size)) {
+            val a = t.getOrElse(k) { 0 }
+            val b = i.getOrElse(k) { 0 }
+            if (a != b) return a > b
+        }
+        return false
+    }
 
     /** The latest release, or null if there's none. Throws IOException when GitHub can't be reached. */
     suspend fun latest(): Release? = withContext(Dispatchers.IO) {
@@ -91,13 +115,12 @@ object Updater {
             val assets = json.optJSONArray("assets") ?: return@withContext null
             for (i in 0 until assets.length()) {
                 val asset = assets.getJSONObject(i)
-                val name = asset.optString("name")
-                // LuxTunes-Mobile-v0.2.0-17.apk: 17 is the build number. The same file is
-                // also there as LuxTunes-Mobile.apk (for the website); it has no number, so it's skipped.
-                val build = Regex("-(\\d+)\\.apk$").find(name)?.groupValues?.get(1)?.toIntOrNull() ?: continue
+                // The one APK, by its fixed name; the version comes from the tag.
+                if (asset.optString("name") != APK_NAME) continue
+                val tag = json.optString("tag_name")
                 return@withContext Release(
-                    tag = json.optString("tag_name"),
-                    build = build,
+                    tag = tag,
+                    version = tag.removePrefix("v"),
                     apkUrl = asset.optString("browser_download_url"),
                     notes = json.optString("body"),
                     size = asset.optLong("size"),

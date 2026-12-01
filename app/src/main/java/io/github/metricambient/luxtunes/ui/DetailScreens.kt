@@ -74,6 +74,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavHostController
+import io.github.metricambient.luxtunes.data.Podcasts
 import io.github.metricambient.luxtunes.data.Track
 import io.github.metricambient.luxtunes.data.artTrackOf
 import io.github.metricambient.luxtunes.data.sortText
@@ -192,8 +193,17 @@ fun AlbumScreen(nav: NavHostController, key: String) {
         play = { playWith(app, nav, album.tracks, ArtistPlay.FROM_TOP) },
         shuffle = { playWith(app, nav, album.tracks, ArtistPlay.SHUFFLE_SONGS) },
     )
+    // A podcast: All Episodes, every episode its feed offers (to download older ones, or unsubscribe).
+    val feeds by Podcasts.feeds.collectAsState()
+    val episodeFeeds by Podcasts.episodeFeeds.collectAsState()
+    val feedUrl = if (album.tracks.first().mediaKind == "podcast") PodcastUi.feedFor(album, feeds, episodeFeeds) else null
+    val allEpisodes: (@Composable RowScope.() -> Unit)? = if (feedUrl == null) null else ({
+        ToggleChip(Icons.AutoMirrored.Filled.ViewList, "All Episodes", "Every episode this podcast offers") {
+            nav.go(Routes.podcast(feedUrl))
+        }
+    })
     Page(nav, menu, album.name, album.tracks, radio = { startRadio(app, nav, "album", album.tracks.first()) }) {
-        pageTop(album.artTrack, album.name, info, maxArt = 176.dp)
+        pageTop(album.artTrack, album.name, info, maxArt = 176.dp, toggles = allEpisodes)
         itemsIndexed(album.tracks, key = { _, t -> t.id }) { i, t ->
             SongRow(
                 track = t,

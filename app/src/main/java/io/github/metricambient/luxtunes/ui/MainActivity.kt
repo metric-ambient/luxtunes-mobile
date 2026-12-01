@@ -67,6 +67,7 @@ import androidx.navigation.navArgument
 import io.github.metricambient.luxtunes.LuxTunesApp
 import io.github.metricambient.luxtunes.data.LuxFolder
 import io.github.metricambient.luxtunes.data.StorageChoice
+import io.github.metricambient.luxtunes.data.Podcasts
 import io.github.metricambient.luxtunes.data.WifiSync
 
 class MainActivity : ComponentActivity() {
@@ -109,6 +110,8 @@ object Routes {
     /** A paired computer's Wi-Fi sync screen (by its certificate's fingerprint). */
     fun wifiSync(fingerprint: String) = "wifi/$fingerprint"
     fun album(key: String) = "album/${Uri.encode(key)}"
+    /** A podcast's All Episodes screen (by its feed address). */
+    fun podcast(feedUrl: String) = "podcast/${Uri.encode(feedUrl)}"
     /** An album artist's page. */
     fun artist(name: String) = group("artist", name)
     /** kind: artist (album artist), trackartist, genre, composer, or tvshow. */
@@ -187,6 +190,7 @@ private fun Root() {
         NoticeHost()
         BusyHost()
         WifiSyncDialogs()
+        PodcastDialogs()
     }
 }
 
@@ -215,7 +219,8 @@ private fun MainScreens() {
     Box(Modifier.fillMaxSize()) {
         // The floating sync bar (a Wi-Fi sync running, or just done) sits above the floating player.
         val syncing by WifiSync.banner.collectAsState()
-        val barShown = syncing != null && route != Routes.NOW && route != Routes.VIDEO
+        val podcasts by Podcasts.bar.collectAsState()
+        val barShown = (syncing != null || podcasts != null) && route != Routes.NOW && route != Routes.VIDEO
         val space = (if (showMini && wantMini) 80.dp else 0.dp) + (if (barShown) SYNC_BAR + 8.dp else 0.dp)
         CompositionLocalProvider(LocalMiniSpace provides space) {
             NavHost(
@@ -275,6 +280,9 @@ private fun MainScreens() {
                 screen(nav, "album/{key}", listOf(navArgument("key") { type = NavType.StringType })) {
                     AlbumScreen(nav, it.arguments?.getString("key").orEmpty())
                 }
+                screen(nav, "podcast/{url}", listOf(navArgument("url") { type = NavType.StringType })) {
+                    PodcastScreen(nav, it.arguments?.getString("url").orEmpty())
+                }
                 screen(
                     nav,
                     "group/{kind}/{name}",
@@ -293,7 +301,7 @@ private fun MainScreens() {
             Modifier.align(Alignment.BottomCenter).padding(start = 10.dp, end = 10.dp, bottom = miniLift(route) + 10.dp),
         )
         if (barShown) SyncBar(
-            { fp -> nav.go(Routes.wifiSync(fp)) },
+            { r -> nav.go(r) },
             Modifier.align(Alignment.BottomCenter).padding(
                 start = 10.dp, end = 10.dp,
                 bottom = if (mini) miniLift(route) + 10.dp + 62.dp + 8.dp else miniLift(route) + 16.dp,

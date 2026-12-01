@@ -6,6 +6,7 @@ import coil.ImageLoaderFactory
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
+import io.github.metricambient.luxtunes.data.Podcasts
 import io.github.metricambient.luxtunes.data.Prefs
 import io.github.metricambient.luxtunes.data.RadioStore
 import io.github.metricambient.luxtunes.data.Repository
@@ -39,6 +40,7 @@ class LuxTunesApp : Application(), ImageLoaderFactory {
         PlayChoices.load(this)       // each screen's Shuffle switch and shuffle-by choice
         WifiSync.load(this)          // Wi-Fi sync on or off, and the paired computer
         repository = Repository(this, prefs)
+        Podcasts.attach(this, repository)   // reads the subscriptions; goes online only on a tap
         player = PlayerConnection(this)
         radio = RadioStore(this, repository)
         prefs.current.let { Lux.use(LuxPalette(it.themeStyle, it.colors, it.autoAccent)) }

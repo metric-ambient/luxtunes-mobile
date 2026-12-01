@@ -91,6 +91,11 @@
             android:name=".data.WifiSyncService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+        <!-- Podcasts: a refresh or download, while it runs (started only from the app, by a tap). -->
+        <service
+            android:name=".data.PodcastService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
         <!-- Hands a downloaded update to Android's installer. -->
         <provider
             android:name="androidx.core.content.FileProvider"

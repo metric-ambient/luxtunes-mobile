@@ -3,9 +3,11 @@ package io.github.metricambient.luxtunes.ui
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableIntStateOf
@@ -297,6 +299,9 @@ fun MenuTitle(text: String) {
  * One line of text. Too long to fit: after a few seconds it scrolls round once, pauses a
  * few seconds, and goes again, until the text changes. Short text stays still. Each time
  * it comes into view it starts again from the left, still.
+ *
+ * The slide is drawn at fractions of a pixel (a draw-time shift), not scrolled in whole
+ * pixels, so it moves evenly at any refresh rate, and nothing is laid out again each frame.
  */
 @Composable
 fun ScrollingText(
@@ -306,36 +311,37 @@ fun ScrollingText(
     modifier: Modifier = Modifier,
     fontWeight: FontWeight? = null,
 ) {
-    val scroll = rememberScrollState()
+    val offset = remember { Animatable(0f) }
     val density = LocalDensity.current
     var boxWidth by remember { mutableIntStateOf(0) }
     var textWidth by remember(text) { mutableIntStateOf(0) }
     val gap = 48.dp
     val tooLong = boxWidth > 0 && textWidth > boxWidth
     LaunchedEffect(text, tooLong) {
-        scroll.scrollTo(0)
+        offset.snapTo(0f)
         if (!tooLong) return@LaunchedEffect
-        val loop = textWidth + with(density) { gap.roundToPx() }      // one copy + the gap
+        val loop = textWidth + with(density) { gap.toPx() }      // one copy + the gap
         val millis = (loop / with(density) { 40.dp.toPx() } * 1000).toInt()   // 40 dp a second
         while (true) {
             delay(3000)
-            scroll.animateScrollTo(loop, tween(millis, easing = LinearEasing))
-            scroll.scrollTo(0)          // the second copy is where the first was: no jump
+            offset.animateTo(loop, tween(millis, easing = LinearEasing))
+            offset.snapTo(0f)           // the second copy is where the first was: no jump
         }
     }
-    Row(
-        modifier
-            .fillMaxWidth()
-            .onSizeChanged { boxWidth = it.width }
-            .horizontalScroll(scroll, enabled = false),
-    ) {
-        Text(
-            text, color = color, fontSize = fontSize, fontWeight = fontWeight, maxLines = 1, softWrap = false,
-            onTextLayout = { textWidth = it.size.width },
-        )
-        if (tooLong) {
-            Spacer(Modifier.width(gap))
-            Text(text, color = color, fontSize = fontSize, fontWeight = fontWeight, maxLines = 1, softWrap = false)
+    Box(modifier.fillMaxWidth().onSizeChanged { boxWidth = it.width }.clipToBounds()) {
+        Row(
+            Modifier
+                .wrapContentWidth(Alignment.Start, unbounded = true)
+                .graphicsLayer { translationX = -offset.value },   // read only when drawing
+        ) {
+            Text(
+                text, color = color, fontSize = fontSize, fontWeight = fontWeight, maxLines = 1, softWrap = false,
+                onTextLayout = { textWidth = it.size.width },
+            )
+            if (tooLong) {
+                Spacer(Modifier.width(gap))
+                Text(text, color = color, fontSize = fontSize, fontWeight = fontWeight, maxLines = 1, softWrap = false)
+            }
         }
     }
 }

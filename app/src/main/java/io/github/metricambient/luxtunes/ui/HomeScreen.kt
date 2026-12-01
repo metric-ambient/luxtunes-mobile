@@ -274,7 +274,7 @@ fun HomeScreen(nav: NavHostController) {
                     "Playlists" -> PlaylistsTab(nav, library, settings, query)
                     "Songs" -> SongsTab(nav, library, settings, query, selecting, selected, toggle, longPress)
                     "Albums" -> AlbumsTab(nav, library, settings, query, selecting, selected, toggle, longPress)
-                    "Podcasts" -> ShowsTab(nav, library.podcasts, query, settings.podcastAction, "No podcasts on this phone. Choose some on the Podcasts tab of the phone's page in LuxTunes.")
+                    "Podcasts" -> PodcastsTab(nav, library.podcasts, query, settings.podcastAction)
                     "Audiobooks" -> ShowsTab(nav, library.audiobooks, query, settings.audiobookAction, "No audiobooks on this phone. Choose some on the Books tab of the phone's page in LuxTunes.")
                 }
               }

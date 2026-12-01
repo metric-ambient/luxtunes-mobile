@@ -16,8 +16,8 @@ object FolderImport {
     /** Song files the phone can play. */
     val AUDIO = setOf("mp3", "m4a", "aac", "flac", "ogg", "oga", "opus", "wav")
     const val MEDIA = "LuxTunes Media"
-    private const val FOLDER_MAX = 40
-    private const val FILE_MAX = 36
+    const val FOLDER_MAX = 40
+    const val FILE_MAX = 36
     private val INVALID = "/\\:*?\"<>|;".toSet() + setOf('‘', '’', '´', '“', '”')
 
     /** Every song file under `dir` (not hidden ones, not inside `skip`). */

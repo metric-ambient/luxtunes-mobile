@@ -69,10 +69,13 @@ next sync.
   then sync on the same network without it. Sync Now chooses what to sync on the phone, with
   LuxTunes' own choices and space estimate, its questions, progress, and Cancel; Connect Only
   lets LuxTunes run the sync. It keeps going with the screen off (with a notification).
+- Podcasts: Subscribe to Podcast (paste a feed address) and Refresh Podcasts on the Podcasts
+  tab, and All Episodes in each podcast to download older ones or unsubscribe. Only when you
+  tap, over https:// only; subscriptions and downloaded episodes go to LuxTunes at the next sync.
 - Add Folder to Library moves (or copies) songs already on the phone into the library;
   they go to LuxTunes at the next sync (LuxTunes 0.8.2 or newer).
 - Picks up where you left off: the play queue, the song, and the position.
-- Goes online only when you ask it to (Check for Updates), and says so first. Sync over
+- Goes online only when you ask it to (Check for Updates, or podcasts), and says so first. Sync over
   Wi-Fi stays on your local network.
   No Google services, so it also runs on de-Googled phones.
 
@@ -103,7 +106,8 @@ LuxTunes desktop app.
 
 ## Installing
 
-1. Download the latest `LuxTunes-Mobile-….apk` from the releases page onto your phone.
+1. Download `LuxTunes-Mobile.apk` from the latest release onto your phone
+   ([direct link](https://github.com/metric-ambient/luxtunes-mobile/releases/latest/download/LuxTunes-Mobile.apk)).
 2. Open it. Android asks you to allow installing apps from your browser or file manager
    the first time; allow it, then tap **Install**.
 3. Open LuxTunes Mobile and allow **All files access** when asked. The app needs it to

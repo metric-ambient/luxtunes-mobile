@@ -287,7 +287,7 @@ fun UpdateDialogs() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var step by UpdateCheck.state
-    val installed = remember { runCatching { Updater.installedBuild(context) }.getOrDefault(0) }
+    val installed = remember { runCatching { Updater.installedVersion(context) }.getOrDefault("dev") }
 
     val close = { step = UpdateStep.Idle }
     when (val s = step) {
@@ -311,7 +311,7 @@ fun UpdateDialogs() {
                                 release == null -> UpdateStep.Failed(
                                     "No release found on GitHub yet."
                                 )
-                                release.build > installed -> UpdateStep.Found(release)
+                                Updater.isNewer(release.tag, installed) -> UpdateStep.Found(release)
                                 else -> UpdateStep.UpToDate
                             }
                         } catch (e: Exception) {
@@ -339,7 +339,10 @@ fun UpdateDialogs() {
             title = { Text("Update available") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
-                    Text("${s.release.tag} (build ${s.release.build}) is available; you have build $installed.")
+                    Text(
+                        "Version ${s.release.version} is available. You have " +
+                            (if (installed == "dev") "a test build." else "version $installed.")
+                    )
                     if (s.release.notes.isNotBlank()) {
                         Spacer(Modifier.height(8.dp))
                         Text(s.release.notes, color = Lux.dim, fontSize = 14.sp)
@@ -518,6 +521,11 @@ fun TabsSettingsScreen(nav: NavHostController) {
             ChoiceRow("Default Podcast Action", s.podcastAction.label) {
                 chooseGroup(s.podcastAction, Actions.BASIC) { cur, a -> cur.copy(podcastAction = a) }
             }
+            // Turning it on asks first (what it sends, and to whom).
+            CheckRow("Refresh and download podcasts without asking", s.podcastsWithoutAsking) { v ->
+                if (v) PodcastUi.ask.value = PodcastUi.Ask.AllowWithoutAsking
+                else prefs.update { it.copy(podcastsWithoutAsking = false) }
+            }
         }
         TabSection("Audiobooks", "Display audiobooks tab", "Audiobooks" in s.tabs, { showTab("Audiobooks", it) }) {
             ChoiceRow("Default Audiobook Action", s.audiobookAction.label) {
@@ -602,6 +610,11 @@ fun AboutScreen(nav: NavHostController) {
                 "It then asks github.com for the newest version, and downloads it if you say so. " +
                 "Like any website, GitHub sees your internet address when that happens; nothing " +
                 "about you or your music is sent.\n\n" +
+                "Podcasts go online only when you tap Subscribe to Podcast, Refresh Podcasts, or Download " +
+                "(and it asks first, unless you allow podcasts without asking). The app then contacts each " +
+                "podcast's own website, over secure (https://) connections only. Those sites, and services " +
+                "they use to count listeners, see your internet address, as they would for any podcast app. " +
+                "Nothing is checked in the background or when the app opens.\n\n" +
                 "Radio Mix is worked out on the phone, with a genre list that comes inside the app. The " +
                 "mix and your Radio Mix likes and dislikes are kept in the app's own private storage, " +
                 "never in the shared LuxTunes folder, and are never sent anywhere or synced.\n\n" +

@@ -73,6 +73,7 @@ object ChangesJson {
         addedTracks: List<String>? = null,
         editedTracks: List<String>? = null,
         libraryName: String? = null,
+        podcastSubscriptions: List<String>? = null,
     ): String {
         val sb = StringBuilder()
         sb.append("{\"version\": ").append(if (playlists != null) VERSION_2 else VERSION)
@@ -112,6 +113,11 @@ object ChangesJson {
                 sb.append("\n]")
             }
             if (!libraryName.isNullOrBlank()) sb.append(", \"library_name\": ").append(quote(libraryName.trim()))
+            if (!podcastSubscriptions.isNullOrEmpty()) {
+                sb.append(", \"podcast_subscriptions\": [")
+                sb.append(podcastSubscriptions.joinToString(",") { "\n  $it" })
+                sb.append("\n]")
+            }
         }
         sb.append("}\n")
         return sb.toString()
@@ -119,14 +125,28 @@ object ChangesJson {
 
     /**
      * A song added on the phone (Add Folder to Library), as a JSON object: its ID,
-     * where the file is (relative to the LuxTunes folder) and its details.
+     * where the file is (relative to the LuxTunes folder) and its details. A podcast
+     * episode downloaded on the phone also has its date, its description, and
+     * "podcast": {"feed": …, "guid": …}.
      */
     fun addedTrackEntry(row: Map<String, Any?>): String {
         val o = org.json.JSONObject()
         for ((k, v) in row.toSortedMap()) {
             if (v == null) continue
-            if (k == "id" || k == "path" || k in AppDatabase.TRACK_COLUMNS) o.put(k, v)
+            if (k == "id" || k == "path" || k == "description" || k == "release_date" || k in AppDatabase.TRACK_COLUMNS) o.put(k, v)
         }
+        val feed = row["podcast_feed"] as? String
+        val guid = row["podcast_guid"] as? String
+        if (!feed.isNullOrEmpty() && !guid.isNullOrEmpty()) {
+            o.put("podcast", org.json.JSONObject().put("feed", feed).put("guid", guid))
+        }
+        return o.toString()
+    }
+
+    /** A subscription changed on the phone: {"url": …, "action": "subscribe", "title": …} or "unsubscribe". */
+    fun subscriptionEntry(url: String, action: String, title: String?): String {
+        val o = org.json.JSONObject().put("url", url).put("action", action)
+        if (action == "subscribe" && !title.isNullOrBlank()) o.put("title", title)
         return o.toString()
     }
 

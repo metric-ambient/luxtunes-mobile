@@ -335,10 +335,10 @@ fun NowPlayingScreen(nav: NavHostController) {
     }
 }
 
-/** A Wi-Fi sync running: its bar, between the rating and the controls. Tapping it opens the sync screen. */
+/** A Wi-Fi sync or a podcast download running: its bar, between the rating and the controls. Tapping it opens its screen. */
 @Composable
 private fun WifiSyncBar(nav: NavHostController) {
-    SyncBar({ fp -> nav.goFromNowPlaying(Routes.wifiSync(fp)) }, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp))
+    SyncBar({ r -> nav.goFromNowPlaying(r) }, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp))
 }
 
 /** Shuffle or repeat: in the accent color with a dot under it when on. */

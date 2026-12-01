@@ -38,4 +38,17 @@ class HardeningTest {
         assertFalse(Updater.allowed(URL("https://github.com.example.com/x")))
         assertFalse(Updater.allowed(URL("https://evilgithub.com/x")))
     }
+
+    @Test
+    fun updatesCompareTheReleaseTag() {
+        assertTrue(Updater.isNewer("v0.9.8", "0.9.7"))
+        assertTrue(Updater.isNewer("v0.9.10", "0.9.9"))
+        assertTrue(Updater.isNewer("v1.0", "0.9.9"))
+        assertFalse(Updater.isNewer("v0.9.7", "0.9.7"))
+        assertFalse(Updater.isNewer("v0.9.7.0", "0.9.7"))
+        assertFalse(Updater.isNewer("v0.9.6", "0.9.7"))
+        assertTrue(Updater.isNewer("v0.9.8", "dev"))         // a test build is offered the release
+        assertFalse(Updater.isNewer("nightly", "0.9.7"))
+        assertEquals("LuxTunes-Mobile.apk", Updater.APK_NAME)
+    }
 }
