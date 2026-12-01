@@ -56,6 +56,7 @@ object Podcasts {
         val title: String,
         val author: String,
         val description: String,
+        val imageUrl: String,
         val lastChecked: String?,
         val lastError: String?,
     )
@@ -139,6 +140,7 @@ object Podcasts {
                     title = pick("title") ?: subs[url]?.second?.ifBlank { null } ?: url,
                     author = pick("author").orEmpty(),
                     description = pick("description").orEmpty(),
+                    imageUrl = pick("image_url").orEmpty(),
                     lastChecked = p?.get("last_checked") as? String,
                     lastError = p?.get("last_error") as? String,
                 )
@@ -263,7 +265,7 @@ object Podcasts {
     fun download(episode: EpisodeInfo) {
         val info = _feeds.value.firstOrNull { it.url == episode.feedUrl } ?: return
         start(info.url) {
-            val feed = PodcastFeed.Feed(info.url, info.title, info.author, info.description)
+            val feed = PodcastFeed.Feed(info.url, info.title, info.author, info.description, info.imageUrl)
             val e = PodcastFeed.Episode(episode.guid, episode.title, episode.url, episode.published,
                 episode.description, episode.size, episode.duration, episode.kind)
             val problems = downloadAll(listOf(feed to e)).map { it.removePrefix("\u0001") }
@@ -401,6 +403,7 @@ object Podcasts {
             if (part.exists()) part.delete()
         }
         appContext?.let { MediaScannerConnection.scanFile(it, arrayOf(target.path), null, null) }
+        val cover = coverFor(folder, relative.substringBeforeLast('/'), feed.imageUrl)
 
         // Its details: the feed's win; the file's own tags only where the feed says nothing.
         val tags = FolderImport.readTags(target) ?: emptyMap()
@@ -427,12 +430,54 @@ object Podcasts {
             "date_added" to (tags["date_added"] ?: now()),
             "podcast_feed" to feed.url,
             "podcast_guid" to e.guid,
+            "artwork" to cover,
         )
         // Listed on the phone's side too (an episode only LuxTunes' list had), then marked downloaded.
         r.db.savePhoneEpisodes(feed.url, listOf(e))
         r.db.setEpisodeTrack(feed.url, e.guid, id)
         r.addDownloaded(row)
         reload()
+    }
+
+    /**
+     * The podcast's cover, beside its episodes ("…/Podcasts/<podcast>/cover.jpg"): downloaded
+     * once (with the episode the person asked for), at most 8 MiB, and kept only if it really
+     * is a JPEG or PNG. Returns its path in the LuxTunes folder, or null (the episode then shows
+     * the art inside its file). A cover that cannot be had never stops the episode.
+     */
+    private fun coverFor(folder: File, dir: String, imageUrl: String): String? {
+        for (name in listOf("cover.jpg", "cover.png")) {
+            if (File(folder, "$dir/$name").isFile) return "$dir/$name"
+        }
+        val address = PodcastFeed.episodeUrl(imageUrl.trim()) ?: return null
+        return try {
+            val conn = open(address, "image/jpeg, image/png", 30_000)
+            val data = try {
+                conn.inputStream.use { readLimited(it, PodcastFeed.MAX_IMAGE, "The cover is larger than 8 MB.") }
+            } finally {
+                conn.disconnect()
+            }
+            val jpeg = data.size > 3 && data[0] == 0xFF.toByte() && data[1] == 0xD8.toByte() && data[2] == 0xFF.toByte()
+            val png = data.size > 8 && data.copyOfRange(0, 8).contentEquals(
+                byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A))
+            if (!jpeg && !png) return null
+            val name = if (jpeg) "cover.jpg" else "cover.png"
+            val target = LuxFolder.inside(folder, "$dir/$name") ?: return null
+            val part = partFile(target)
+            try {
+                part.writeBytes(data)
+                if (!part.renameTo(target)) return null
+            } finally {
+                if (part.exists()) part.delete()
+            }
+            appContext?.let { MediaScannerConnection.scanFile(it, arrayOf(target.path), null, null) }
+            "$dir/$name"
+        } catch (e: Stopped) {
+            throw e
+        } catch (e: Exception) {
+            Log.i(TAG, "no cover for $dir: $e")
+            null
+        }
     }
 
     /** Hidden while it downloads, so nothing takes a half-finished file. */
@@ -500,7 +545,7 @@ object Podcasts {
     private fun fetchFeed(url: String): PodcastFeed.Feed {
         val conn = open(url, "application/rss+xml, application/atom+xml, application/xml, text/xml, */*", 30_000)
         val data = try {
-            conn.inputStream.use { readLimited(it, PodcastFeed.MAX_FEED) }
+            conn.inputStream.use { readLimited(it, PodcastFeed.MAX_FEED, "The feed is larger than 16 MB.") }
         } catch (e: Problem) {
             throw e
         } catch (e: IOException) {
@@ -512,14 +557,14 @@ object Podcasts {
         return PodcastFeed.parse(data, url)
     }
 
-    private fun readLimited(input: InputStream, limit: Long): ByteArray {
+    private fun readLimited(input: InputStream, limit: Long, tooBig: String): ByteArray {
         val out = ByteArrayOutputStream()
         val buffer = ByteArray(64 * 1024)
         while (true) {
             if (cancelling) throw Stopped()
             val n = input.read(buffer)
             if (n < 0) return out.toByteArray()
-            if (out.size() + n > limit) throw Problem("The feed is larger than 16 MB.")
+            if (out.size() + n > limit) throw Problem(tooBig)
             out.write(buffer, 0, n)
         }
     }
