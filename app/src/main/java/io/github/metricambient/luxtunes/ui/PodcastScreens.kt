@@ -63,7 +63,7 @@ import java.util.Locale
 /**
  * Podcasts on the phone: the Podcasts tab's bar (Subscribe to Podcast…, Refresh Podcasts),
  * a podcast's All Episodes screen, and their pop-ups. Going online is always a tap, and
- * asks first unless Settings → Tabs & Browsing allows podcasts without asking.
+ * asks first, every time (there is no setting to skip the question).
  */
 object PodcastUi {
     sealed interface Ask {
@@ -72,17 +72,17 @@ object PodcastUi {
         data class Download(val episode: Podcasts.EpisodeInfo) : Ask
         data class Unsubscribe(val feed: Podcasts.FeedInfo) : Ask
         data class Description(val title: String, val text: String) : Ask
-        data object AllowWithoutAsking : Ask
     }
 
     internal val ask = mutableStateOf<Ask?>(null)
 
-    fun refresh(withoutAsking: Boolean) {
-        if (withoutAsking) Podcasts.refreshAll() else ask.value = Ask.Refresh(Podcasts.feeds.value.size)
+    /** Both always ask first: the app never goes online without a yes. */
+    fun refresh() {
+        ask.value = Ask.Refresh(Podcasts.feeds.value.size)
     }
 
-    fun download(episode: Podcasts.EpisodeInfo, withoutAsking: Boolean) {
-        if (withoutAsking) Podcasts.download(episode) else ask.value = Ask.Download(episode)
+    fun download(episode: Podcasts.EpisodeInfo) {
+        ask.value = Ask.Download(episode)
     }
 
     /** The subscribed feed a podcast's episodes came from, or null. */
@@ -144,12 +144,11 @@ internal fun PodcastsTab(nav: NavHostController, shows: List<Album>, query: Stri
 /** Subscribe to Podcast… and Refresh Podcasts, with how many there are (or that they are updating). */
 @Composable
 private fun PodcastBar(count: Int) {
-    val app = app()
     val busy by Podcasts.busy.collectAsState()
     Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 8.dp)) {
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Pill("Subscribe to Podcast…", enabled = !busy) { PodcastUi.ask.value = PodcastUi.Ask.Subscribe }
-            Pill("Refresh Podcasts", enabled = !busy && count > 0) { PodcastUi.refresh(app.prefs.current.podcastsWithoutAsking) }
+            Pill("Refresh Podcasts", enabled = !busy && count > 0) { PodcastUi.refresh() }
         }
         Text(
             when {
@@ -231,7 +230,7 @@ fun PodcastScreen(nav: NavHostController, url: String) {
             }
             items(episodes, key = { it.guid }) { e ->
                 val here = e.trackId?.uppercase()?.let { it in onPhone } == true
-                EpisodeRow(e, here, busy) { PodcastUi.download(e, app.prefs.current.podcastsWithoutAsking) }
+                EpisodeRow(e, here, busy) { PodcastUi.download(e) }
             }
         }
     }
@@ -283,7 +282,6 @@ private fun sizeOf(bytes: Long): String =
 
 @Composable
 fun PodcastDialogs() {
-    val app = app()
     val context = LocalContext.current
     var ask by PodcastUi.ask
     val report by Podcasts.report.collectAsState()
@@ -365,25 +363,6 @@ fun PodcastDialogs() {
                 Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) { Text(a.text) }
             },
             confirmButton = { TextButton(onClick = close) { Text("Close") } },
-        )
-        PodcastUi.Ask.AllowWithoutAsking -> AlertDialog(
-            onDismissRequest = close,
-            title = { Text("Allow podcasts without asking?") },
-            text = {
-                Text(
-                    "Refresh Podcasts and Download then go ahead without asking each time. The app contacts the " +
-                        "website of each podcast you subscribe to, and downloads new episodes from it. Those sites " +
-                        "(and services they use to count listeners) see your internet address, as they would for any " +
-                        "podcast app. Nothing happens in the background: only when you tap."
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    ask = null
-                    app.prefs.update { it.copy(podcastsWithoutAsking = true) }
-                }) { Text("Allow") }
-            },
-            dismissButton = { TextButton(onClick = close) { Text("Cancel") } },
         )
     }
 

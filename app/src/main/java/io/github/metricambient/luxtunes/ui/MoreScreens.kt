@@ -168,8 +168,8 @@ private val HELP: List<Pair<String, String>> = listOf(
         "Tap the download button beside one to get it, tap an episode to read its description, or " +
         "Unsubscribe. Unsubscribing keeps the episodes you downloaded, and an episode you delete is " +
         "not downloaded again by a refresh.\n\n" +
-        "The app only goes online when you tap, and it asks first (Settings → Tabs & Browsing → " +
-        "Podcasts can allow it without asking). Nothing is checked in the background or when the app " +
+        "The app only goes online when you tap, and it asks first, every time. Nothing is checked in " +
+        "the background or when the app " +
         "opens. Downloads go on with the screen off; the bar above the floating player shows them, " +
         "with Cancel.\n\n" +
         "Episodes go into the LuxTunes folder, where LuxTunes would put them, and go to LuxTunes on " +

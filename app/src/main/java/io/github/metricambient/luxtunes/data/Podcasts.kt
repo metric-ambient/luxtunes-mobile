@@ -30,8 +30,8 @@ import java.time.format.DateTimeFormatter
  * Podcasts on the phone, as in LuxTunes: subscribe to a podcast's feed, refresh to get
  * new episodes, and download older ones by hand. Only when asked: nothing here runs in
  * the background, on a schedule, or when the app opens. Every job starts from a tap
- * (Subscribe, Refresh, or Download), after the person said yes (or allowed podcasts
- * without asking in Settings).
+ * (Subscribe, Refresh, or Download), after the person said yes to it. There is no
+ * setting to skip that question: the app never goes online by itself.
  *
  *  - Subscribe: the feed is read, every episode it lists is remembered, and the newest
  *    one is downloaded.

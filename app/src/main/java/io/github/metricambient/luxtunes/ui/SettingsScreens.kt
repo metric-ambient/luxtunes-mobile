@@ -521,11 +521,6 @@ fun TabsSettingsScreen(nav: NavHostController) {
             ChoiceRow("Default Podcast Action", s.podcastAction.label) {
                 chooseGroup(s.podcastAction, Actions.BASIC) { cur, a -> cur.copy(podcastAction = a) }
             }
-            // Turning it on asks first (what it sends, and to whom).
-            CheckRow("Refresh and download podcasts without asking", s.podcastsWithoutAsking) { v ->
-                if (v) PodcastUi.ask.value = PodcastUi.Ask.AllowWithoutAsking
-                else prefs.update { it.copy(podcastsWithoutAsking = false) }
-            }
         }
         TabSection("Audiobooks", "Display audiobooks tab", "Audiobooks" in s.tabs, { showTab("Audiobooks", it) }) {
             ChoiceRow("Default Audiobook Action", s.audiobookAction.label) {
@@ -611,7 +606,7 @@ fun AboutScreen(nav: NavHostController) {
                 "Like any website, GitHub sees your internet address when that happens; nothing " +
                 "about you or your music is sent.\n\n" +
                 "Podcasts go online only when you tap Subscribe to Podcast, Refresh Podcasts, or Download " +
-                "(and it asks first, unless you allow podcasts without asking). The app then contacts each " +
+                "(and it asks first, every time). The app then contacts each " +
                 "podcast's own website, over secure (https://) connections only. Those sites, and services " +
                 "they use to count listeners, see your internet address, as they would for any podcast app. " +
                 "Nothing is checked in the background or when the app opens.\n\n" +
