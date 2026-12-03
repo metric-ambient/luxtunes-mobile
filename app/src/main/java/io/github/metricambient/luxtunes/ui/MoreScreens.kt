@@ -174,8 +174,11 @@ private val HELP: List<Pair<String, String>> = listOf(
         "and says first how much space they take.\n" +
         "• Unsubscribe stops getting new episodes. The ones you have stay.\n" +
         "Played episodes have a check, and their names are greyed. One you're partway through " +
-        "shows how far in you are, after its length.\n\n" +
-        "Podcasts and audiobooks start where you stopped. Where you stopped goes to LuxTunes at the " +
+        "shows how far in you are, at the right end of its second line.\n\n" +
+        "An episode never downloads twice. If LuxTunes on your computer already put it on the " +
+        "phone, it's skipped. If you downloaded one on the phone and LuxTunes later sends its own " +
+        "copy, the phone keeps LuxTunes' copy, with your plays, rating, and place, and removes its own.\n\n" +
+        "Podcasts, audiobooks, movies, and TV episodes start where you stopped. Where you stopped goes to LuxTunes at the " +
         "next sync.\n\n" +
         "Podcast Settings can remove old episodes: unplayed ones after some days, and played ones " +
         "after some days. Both are off at first. An episode you're partway through always stays. " +

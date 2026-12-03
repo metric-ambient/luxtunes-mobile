@@ -243,7 +243,9 @@ fun PodcastScreen(nav: NavHostController, url: String) {
     val onPhone = remember(library) { library.allTracks.associateBy { it.id.uppercase() } }
     app.repository.placesChanged.collectAsState().value     // read here, so the list redraws as places change
     val wifi = rememberOnWifi()
-    val missing = episodes.filter { e -> e.url.isNotBlank() && e.trackId?.uppercase()?.let { it in onPhone } != true }
+    // An episode is on the phone as the phone's own download or as LuxTunes' copy.
+    fun trackOf(e: Podcasts.EpisodeInfo) = e.trackId?.uppercase()?.let { onPhone[it] } ?: e.libTrackId?.uppercase()?.let { onPhone[it] }
+    val missing = episodes.filter { e -> e.url.isNotBlank() && trackOf(e) == null }
     Column(Modifier.fillMaxSize()) {
         ScreenTitle(nav, "All Episodes")
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(bottom = LocalMiniSpace.current)) {
@@ -266,12 +268,16 @@ fun PodcastScreen(nav: NavHostController, url: String) {
                     Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         // Wi-Fi only: on mobile data it looks unavailable, and a tap or long-press says why.
                         Pill(
-                            "Download All", enabled = !busy && missing.isNotEmpty(),
+                            "Download All", enabled = !busy,
                             dimmed = busy || missing.isEmpty() || !wifi,
                             onLongClick = if (wifi) null else ({ PodcastUi.ask.value = PodcastUi.Ask.Description("Download All", WIFI_ONLY) }),
                         ) {
-                            PodcastUi.ask.value = if (wifi) PodcastUi.Ask.DownloadAll(feed.title, missing)
-                            else PodcastUi.Ask.Description("Download All", WIFI_ONLY)
+                            PodcastUi.ask.value = when {
+                                missing.isEmpty() -> PodcastUi.Ask.Description("Download All",
+                                    "All episodes of \u201c${feed.title}\u201d are already on this phone.")
+                                wifi -> PodcastUi.Ask.DownloadAll(feed.title, missing)
+                                else -> PodcastUi.Ask.Description("Download All", WIFI_ONLY)
+                            }
                         }
                         Pill("Unsubscribe", enabled = !busy) { PodcastUi.ask.value = PodcastUi.Ask.Unsubscribe(feed) }
                     }
@@ -285,7 +291,7 @@ fun PodcastScreen(nav: NavHostController, url: String) {
                 )
             }
             items(episodes, key = { it.guid }) { e ->
-                val track = e.trackId?.uppercase()?.let { onPhone[it] }
+                val track = trackOf(e)
                 // Played and where you stopped: the phone's own for an episode on it, else LuxTunes'.
                 val plays = maxOf(e.plays, track?.playCount ?: 0)
                 val place = if (track != null) app.repository.resumePosition(track).takeIf { it > 0 } else e.position

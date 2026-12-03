@@ -57,6 +57,13 @@ data class Track(
     /** The name as shown: "Song (ft. Ann, Bo & Cy, Dee)". Sorting and editing use `name`. */
     val displayName: String get() = nameWithFeatured(name, featuredArtist)
 
+    /**
+     * Long items remember where you stopped: podcasts and audiobooks (bookmarkable, as LuxTunes
+     * sets them), and movies and TV episodes.
+     */
+    val remembersPlace: Boolean
+        get() = (raw["bookmarkable"] as? Number)?.toLong()?.let { it != 0L } == true || isVideo
+
     /** Movies and TV episodes play in the video screen. */
     val isVideo: Boolean get() = mediaKind == "movie" || mediaKind == "tvshow"
 

@@ -74,6 +74,7 @@ object Podcasts {
         val trackId: String?,
         val plays: Int = 0,             // from LuxTunes (0.9.9): played to the end this many times
         val position: Long? = null,     // from LuxTunes (0.9.9): where you stopped, ms
+        val libTrackId: String? = null, // LuxTunes' own copy (it may be on the phone too)
     )
 
     /** What the floating bar shows: progress (0..1, null: moving by itself), or the result once finished. */
@@ -176,6 +177,7 @@ object Podcasts {
                 trackId = r["track_id"] as? String,
                 plays = (r["plays"] as? Long)?.toInt() ?: 0,
                 position = (r["position"] as? Long)?.takeIf { it > 0 },
+                libTrackId = (r["lib_track_id"] as? String)?.ifBlank { null },
             )
         }.sortedByDescending { it.published.orEmpty() }
     }
@@ -425,8 +427,11 @@ object Podcasts {
      * Download these episodes one after another. Returns the problems, each starting with
      * "\u0001" (so the caller can count the episodes that failed).
      */
-    private suspend fun downloadAll(list: List<Pair<PodcastFeed.Feed, PodcastFeed.Episode>>): List<String> {
+    private suspend fun downloadAll(all: List<Pair<PodcastFeed.Feed, PodcastFeed.Episode>>): List<String> {
         val problems = ArrayList<String>()
+        // Never a second copy: an episode whose LuxTunes copy is already on the phone is left out.
+        val db = repo!!.db
+        val list = all.filter { (feed, e) -> db.computerCopy(feed.url, e.guid) == null }
         list.forEachIndexed { i, (feed, e) ->
             val prefix = if (list.size > 1) "Downloading ${i + 1} of ${list.size}: " else "Downloading: "
             showBar(Bar(prefix + e.title, 0f, feedUrl = feed.url))

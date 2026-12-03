@@ -441,6 +441,8 @@ class Repository(private val context: Context, private val prefs: Prefs) {
             db.setMeta("synced_at", info["synced_at"])
             db.setMeta("imported_stamp", stamp)
             libraryTracks = withPhoneTracks(db.loadTracks())
+            // An episode downloaded on the phone that LuxTunes' own copy on the phone now duplicates.
+            if (removeDuplicateEpisodes(folder)) libraryTracks = withPhoneTracks(db.loadTracks())
             coverThere.clear()                       // the sync may have added or replaced covers
             context.imageLoader.memoryCache?.clear()  // …so pictures are loaded again
             Log.i(TAG, "imported library.db: ${libraryTracks.size} songs, synced ${info["synced_at"]}")
@@ -1303,6 +1305,52 @@ class Repository(private val context: Context, private val prefs: Prefs) {
         for (id in gone) places.remove(id)
         libraryTracks = libraryTracks.filter { it.id !in gone }
         Log.i(TAG, "Podcast Settings removed ${gone.size} episodes downloaded on the phone")
+    }
+
+    /**
+     * After a sync: an episode the phone downloaded itself whose LuxTunes copy is now on the
+     * phone too. Its plays, skips, rating, and place move to LuxTunes' copy (and go back in
+     * changes.json under that ID), then the phone's own copy is deleted, so one is left. Only
+     * ever the phone's own download, never a file in library.db. (Called with `lock` held.)
+     * True if any were removed.
+     */
+    private fun removeDuplicateEpisodes(folder: File): Boolean {
+        val gone = ArrayList<String>()
+        for ((row, _) in db.loadPhoneTrackRows()) {
+            val id = row["id"] as? String ?: continue
+            val feed = row["podcast_feed"] as? String ?: continue
+            val guid = row["podcast_guid"] as? String ?: continue
+            val theirs = db.computerCopy(feed, guid) ?: continue
+            if (theirs.equals(id, ignoreCase = true)) continue          // LuxTunes took the phone's copy as its own
+            pending[id]?.let { mine ->
+                val base = pending[theirs] ?: PendingEntry(theirs)
+                val merged = base.copy(
+                    plays = base.plays + (mine.plays - mine.sentPlays).coerceAtLeast(0),
+                    lastPlayed = maxOf(base.lastPlayed, mine.lastPlayed),
+                    skips = base.skips + (mine.skips - mine.sentSkips).coerceAtLeast(0),
+                    lastSkipped = maxOf(base.lastSkipped, mine.lastSkipped),
+                    rating = mine.rating ?: base.rating,
+                )
+                pending[theirs] = merged
+                pending.remove(id)
+                db.savePending(listOf(merged, PendingEntry(id)))       // (an empty entry is deleted)
+            }
+            places[id]?.let { p ->
+                places[theirs] = Place(p.position, PlaylistEdit.NEW)
+                db.savePosition(theirs, p.position, PlaylistEdit.NEW)
+                places.remove(id)
+                db.deletePositions(listOf(id))
+            }
+            db.setEpisodeTrack(feed, guid, theirs)
+            val file = LuxFolder.insideStrict(folder, row["path"] as? String)
+            if (file != null && file.exists() && !file.delete()) Log.w(TAG, "couldn't remove ${file.path}")
+            else if (file != null) MediaScannerConnection.scanFile(context, arrayOf(file.path), null, null)
+            gone += id
+        }
+        if (gone.isEmpty()) return false
+        db.deleteTracks(gone)
+        Log.i(TAG, "removed ${gone.size} podcast episodes downloaded on the phone: LuxTunes' copies of them are on the phone now")
+        return true
     }
 
     private fun isoMs(text: String?): Long =

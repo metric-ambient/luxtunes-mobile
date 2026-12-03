@@ -227,8 +227,7 @@ class PlaybackService : MediaLibraryService() {
     }
 
     /** Podcasts and audiobooks (bookmarkable) remember where you stopped. */
-    private fun remembersPlace(t: Track?): Boolean =
-        (t?.raw?.get("bookmarkable") as? Number)?.toLong()?.let { it != 0L } == true
+    private fun remembersPlace(t: Track?): Boolean = t?.remembersPlace == true
 
     /** Note the place in the item playing (from the file's start), if it remembers one. */
     private fun notePlace(flush: Boolean = false) {

@@ -498,6 +498,7 @@ private fun GroupTab(
 @Composable
 private fun MoviesTab(nav: NavHostController, movies: List<Track>, query: String) {
     val app = app()
+    app.repository.placesChanged.collectAsState().value     // read here, so how far in you are stays current
     val list = movies.filter { matches(query, it.name, it.genre) }
     if (movies.isEmpty()) {
         Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
@@ -514,6 +515,7 @@ private fun MoviesTab(nav: NavHostController, movies: List<Track>, query: String
                 title = m.name,
                 subtitle = listOfNotNull(m.year.takeIf { it > 0 }?.toString(), m.genre.ifEmpty { null }, formatTime(m.totalTime))
                     .joinToString(" · "),
+                trailingSubtitle = percentDone(app.repository, m)?.let { "$it%" },
                 onClick = { playVideo(app, nav, listOf(m), 0) },
                 leading = {
                     Artwork(m, Modifier.size(56.dp), noteSize = 40.dp, note = Icons.Filled.Movie)

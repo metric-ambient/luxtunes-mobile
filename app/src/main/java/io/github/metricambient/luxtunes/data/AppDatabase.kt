@@ -778,7 +778,7 @@ class AppDatabase(context: Context) : SQLiteOpenHelper(context, "app.db", null, 
             val guid = r["guid"].toString()
             val old = merged[guid]
             // What the phone read wins; LuxTunes' download, plays, and place stay where the phone has none.
-            merged[guid] = if (old != null) old + r.filterValues { it != null } else r
+            merged[guid] = if (old != null) old + r.filterValues { it != null } + ("lib_track_id" to old["track_id"]) else r
         }
         return merged.values.toList()
     }
@@ -807,6 +807,17 @@ class AppDatabase(context: Context) : SQLiteOpenHelper(context, "app.db", null, 
         writableDatabase.update("phone_podcast_episodes", ContentValues().apply { put("track_id", trackId) },
             "feed_url = ? AND guid = ?", arrayOf(url, guid))
     }
+
+    /**
+     * The ID of LuxTunes' own copy of this episode when that copy is on the phone (its
+     * podcast_episodes.track_id is in `tracks`), else null.
+     */
+    fun computerCopy(feedUrl: String, guid: String): String? =
+        readableDatabase.rawQuery(
+            "SELECT e.track_id FROM podcast_episodes e JOIN tracks t ON t.id = e.track_id " +
+                "WHERE e.feed_url = ? AND e.guid = ? AND e.track_id IS NOT NULL AND e.track_id != ''",
+            arrayOf(feedUrl, guid),
+        ).use { if (it.moveToFirst()) it.getString(0) else null }
 
     /** When each downloaded episode came out: song ID (upper case) to its ISO date. */
     fun episodeDates(): Map<String, String> {

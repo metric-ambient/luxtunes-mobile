@@ -7,6 +7,10 @@ import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.animation.core.Animatable
@@ -139,6 +143,7 @@ fun ListRow(
     onLongClick: (() -> Unit)? = null,       // long-press: start ticking (select mode)
     dimTitle: Boolean = false,              // greyed (a podcast episode already played)
     badge: (@Composable () -> Unit)? = null,  // between the picture or number and the title
+    trailingSubtitle: String? = null,       // at the right end of the second line ("40%"); the line fades out before it
 ) {
     Row(
         Modifier
@@ -160,7 +165,17 @@ fun ListRow(
                 title, fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 color = if (highlighted) Lux.accent else if (dimTitle) Lux.dim else Lux.text,
             )
-            if (subtitle != null) {
+            if (trailingSubtitle != null) {
+                // Always shown, by the ⋮ button; a long second line fades out before it.
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        subtitle.orEmpty(), fontSize = 14.sp, color = Lux.dim, maxLines = 1, softWrap = false,
+                        overflow = TextOverflow.Clip, modifier = Modifier.weight(1f).fadeEnd(),
+                    )
+                    Text(trailingSubtitle, fontSize = 14.sp, color = Lux.dim, maxLines = 1, softWrap = false,
+                        modifier = Modifier.padding(start = 6.dp))
+                }
+            } else if (subtitle != null) {
                 Text(subtitle, fontSize = 14.sp, color = Lux.dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
@@ -200,16 +215,34 @@ fun SongRow(
     played: Boolean = false,        // a podcast episode listened to: a check, and the title greyed
     percent: Int? = null,           // how far in (shown after the length)
 ) {
-    val line = if (percent != null) "$subtitle · $percent%" else subtitle
+    val done = percent?.let { "$it%" }
     val check: (@Composable () -> Unit)? = if (played) ({ PlayedCheck() }) else null
     if (leading == null && number != null) {
-        ListRow(track.displayName, line, onClick, leading = { TrackNumber(number) }, highlighted = current, menu = menu,
-            onLongClick = onLongClick, dimTitle = played, badge = check)
+        ListRow(track.displayName, subtitle, onClick, leading = { TrackNumber(number) }, highlighted = current, menu = menu,
+            onLongClick = onLongClick, dimTitle = played, badge = check, trailingSubtitle = done)
     } else {
-        ListRow(track.displayName, line, onClick, leading = leading, highlighted = current, menu = menu,
-            onLongClick = onLongClick, dimTitle = played, badge = check)
+        ListRow(track.displayName, subtitle, onClick, leading = leading, highlighted = current, menu = menu,
+            onLongClick = onLongClick, dimTitle = played, badge = check, trailingSubtitle = done)
     }
 }
+
+/** How far into a podcast, audiobook, movie, or TV episode you are (1 to 99 percent), else null. */
+fun percentDone(repo: io.github.metricambient.luxtunes.data.Repository, t: Track): Int? {
+    if (!t.remembersPlace || t.totalTime <= 0) return null
+    val place = repo.resumePosition(t)
+    return if (place > 0) (place * 100 / t.totalTime).toInt().takeIf { it in 1..99 } else null
+}
+
+/** The last few dp fade out (text running under something at its end). */
+private fun Modifier.fadeEnd(width: Dp = 24.dp): Modifier =
+    graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen).drawWithContent {
+        drawContent()
+        val w = width.toPx()
+        drawRect(
+            Brush.horizontalGradient(listOf(Color.Black, Color.Transparent), startX = size.width - w, endX = size.width),
+            blendMode = BlendMode.DstIn,
+        )
+    }
 
 /** Listened to: a check in an accent circle. */
 @Composable

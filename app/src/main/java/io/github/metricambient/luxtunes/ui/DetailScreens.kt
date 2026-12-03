@@ -234,9 +234,9 @@ fun AlbumScreen(nav: NavHostController, key: String) {
     Page(nav, menu, album.name, album.tracks, radio = { startRadio(app, nav, "album", album.tracks.first()) }) {
         pageTop(album.artTrack, album.name, info, maxArt = 176.dp, toggles = allEpisodes)
         itemsIndexed(shown, key = { _, t -> t.id }) { i, t ->
-            // A podcast: a check once an episode is played, and how far in you are.
+            // A podcast: a check once an episode is played. Podcasts, audiobooks, and TV
+            // episodes: how far in you are.
             val podcast = t.mediaKind == "podcast"
-            val place = if (podcast) app.repository.resumePosition(t) else 0L
             SongRow(
                 track = t,
                 number = if (t.trackNumber > 0) t.trackNumber else i + 1,
@@ -244,7 +244,7 @@ fun AlbumScreen(nav: NavHostController, key: String) {
                 onClick = { tapSong(app, nav, shown, i) },
                 menu = songMenu(t, nav),
                 played = podcast && t.playCount >= 1,
-                percent = if (place > 0 && t.totalTime > 0) (place * 100 / t.totalTime).toInt().takeIf { it in 1..99 } else null,
+                percent = percentDone(app.repository, t),
             )
         }
     }
