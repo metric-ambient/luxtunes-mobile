@@ -1189,6 +1189,10 @@ class Repository(private val context: Context, private val prefs: Prefs) {
     // (LuxTunes 0.9.9, info.positions) and is dropped once a library.db has it.
 
     private data class Place(val position: Long, val state: Int)
+
+    private val _placesChanged = MutableStateFlow(0)
+    /** Goes up when a place changes (episode lists show how far in you are). */
+    val placesChanged: StateFlow<Int> = _placesChanged.asStateFlow()
     private val places = java.util.concurrent.ConcurrentHashMap<String, Place>()
     @Volatile private var placesLoaded = false
 
@@ -1214,7 +1218,10 @@ class Repository(private val context: Context, private val prefs: Prefs) {
         val p = maxOf(0L, position)
         val old = places[id]
         if (old != null && old.position == p && !flush) return
-        if (old == null || old.position != p) places[id] = Place(p, PlaylistEdit.NEW)
+        if (old == null || old.position != p) {
+            places[id] = Place(p, PlaylistEdit.NEW)
+            _placesChanged.value++
+        }
         scope.launch {
             lock.withLock {
                 places[id]?.let { db.savePosition(id, it.position, it.state) }    // the latest, whatever came first

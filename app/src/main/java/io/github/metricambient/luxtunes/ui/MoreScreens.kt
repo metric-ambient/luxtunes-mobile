@@ -160,18 +160,20 @@ private val HELP: List<Pair<String, String>> = listOf(
     "Podcasts" to
         "You can subscribe to podcasts on the phone, as in LuxTunes.\n\n" +
         "At the top of the Podcasts tab:\n" +
-        "• Subscribe to Podcast: paste the podcast's feed address (its RSS link, usually on the " +
+        "• Subscribe…: paste the podcast's feed address (its RSS link, usually on the " +
         "podcast's website). You get its newest episode.\n" +
-        "• Refresh Podcasts: gets the new episodes of every podcast you subscribe to. While it runs, " +
+        "• Refresh All: gets the new episodes of every podcast you subscribe to. While it runs, " +
         "it turns into Cancel.\n" +
         "• Settings: Podcast Settings (below).\n\n" +
-        "Open a podcast and tap All Episodes to see every episode it offers, newest first:\n" +
+        "Open a podcast to see its episodes. Beside All Episodes, Refresh gets the new episodes of " +
+        "just that podcast.\n\n" +
+        "Tap All Episodes to see every episode it offers, newest first:\n" +
         "• The download button beside an episode gets it. Tap an episode to read about it.\n" +
         "• Download All gets every episode that isn't on the phone yet. It works on Wi-Fi only, " +
         "and says first how much space they take.\n" +
-        "• Refresh gets the new episodes of just this podcast.\n" +
         "• Unsubscribe stops getting new episodes. The ones you have stay.\n" +
-        "Played episodes are greyed. One you're partway through shows how far in you are.\n\n" +
+        "Played episodes have a check, and their names are greyed. One you're partway through " +
+        "shows how far in you are, after its length.\n\n" +
         "Podcasts and audiobooks start where you stopped. Where you stopped goes to LuxTunes at the " +
         "next sync.\n\n" +
         "Podcast Settings can remove old episodes: unplayed ones after some days, and played ones " +

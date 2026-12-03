@@ -274,7 +274,7 @@ object Podcasts {
                     wanted.isEmpty() -> "No new episodes. Some podcasts could not be checked."
                     else -> "${plural(got, "new episode")} downloaded." + if (clean.isNotEmpty()) " Some had problems." else ""
                 },
-                clean.takeIf { it.isNotEmpty() }?.let { Report("Refresh Podcasts", it.joinToString("\n\n")) },
+                clean.takeIf { it.isNotEmpty() }?.let { Report("Refresh All", it.joinToString("\n\n")) },
             )
         }
     }

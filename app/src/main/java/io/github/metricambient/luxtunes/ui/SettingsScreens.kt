@@ -610,7 +610,7 @@ fun AboutScreen(nav: NavHostController) {
                 "It then asks github.com for the newest version, and downloads it if you say so. " +
                 "Like any website, GitHub sees your internet address when that happens; nothing " +
                 "about you or your music is sent.\n\n" +
-                "Podcasts go online only when you tap Subscribe to Podcast, Refresh Podcasts, or Download " +
+                "Podcasts go online only when you tap Subscribe…, Refresh All, Refresh, or Download " +
                 "(and it asks first, every time). The app then contacts each " +
                 "podcast's own website, over secure (https://) connections only. Those sites, and services " +
                 "they use to count listeners, see your internet address, as they would for any podcast app. " +

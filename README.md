@@ -71,7 +71,7 @@ next sync.
   then sync on the same network without it. Sync Now chooses what to sync on the phone, with
   LuxTunes' own choices and space estimate, its questions, progress, and Cancel; Connect Only
   lets LuxTunes run the sync. It keeps going with the screen off (with a notification).
-- Podcasts: Subscribe to Podcast (paste a feed address), Refresh Podcasts, and Settings on the
+- Podcasts: Subscribe… (paste a feed address), Refresh All, and Settings on the
   Podcasts tab. Each podcast's All Episodes lists every episode, to download one or all (Wi-Fi
   only), refresh just that podcast, or unsubscribe. Podcast Settings can remove old episodes
   (the same settings as in LuxTunes). Always a tap and a question first, over https:// only.

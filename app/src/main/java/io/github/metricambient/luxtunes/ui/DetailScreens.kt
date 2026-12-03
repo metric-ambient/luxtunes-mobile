@@ -53,6 +53,8 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.MusicNote
@@ -197,20 +199,31 @@ fun AlbumScreen(nav: NavHostController, key: String) {
     val feeds by Podcasts.feeds.collectAsState()
     val episodeFeeds by Podcasts.episodeFeeds.collectAsState()
     val feedUrl = if (album.tracks.first().mediaKind == "podcast") PodcastUi.feedFor(album, feeds, episodeFeeds) else null
+    app.repository.placesChanged.collectAsState().value     // read here, so the list redraws as places change
+    // Beside it, Refresh: just this podcast (it asks first). While podcasts are being checked
+    // or downloaded, it is Cancel, as on the Podcasts tab.
+    val busy by Podcasts.busy.collectAsState()
     val allEpisodes: (@Composable RowScope.() -> Unit)? = if (feedUrl == null) null else ({
         ToggleChip(Icons.AutoMirrored.Filled.ViewList, "All Episodes", "Every episode this podcast offers") {
             nav.go(Routes.podcast(feedUrl))
         }
+        if (busy) ToggleChip(Icons.Filled.Close, "Cancel", "Stop checking or downloading podcasts") { Podcasts.cancel() }
+        else ToggleChip(Icons.Filled.Refresh, "Refresh", "Get this podcast's new episodes") { PodcastUi.refreshOne(feedUrl) }
     })
     Page(nav, menu, album.name, album.tracks, radio = { startRadio(app, nav, "album", album.tracks.first()) }) {
         pageTop(album.artTrack, album.name, info, maxArt = 176.dp, toggles = allEpisodes)
         itemsIndexed(album.tracks, key = { _, t -> t.id }) { i, t ->
+            // A podcast: a check once an episode is played, and how far in you are.
+            val podcast = t.mediaKind == "podcast"
+            val place = if (podcast) app.repository.resumePosition(t) else 0L
             SongRow(
                 track = t,
                 number = if (t.trackNumber > 0) t.trackNumber else i + 1,
                 current = t.id == playerState.currentId,
                 onClick = { tapSong(app, nav, album.tracks, i) },
                 menu = songMenu(t, nav),
+                played = podcast && t.playCount >= 1,
+                percent = if (place > 0 && t.totalTime > 0) (place * 100 / t.totalTime).toInt().takeIf { it in 1..99 } else null,
             )
         }
     }

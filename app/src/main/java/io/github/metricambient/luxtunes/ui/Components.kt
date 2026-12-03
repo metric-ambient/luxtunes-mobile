@@ -6,6 +6,9 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Spacer
@@ -134,6 +137,8 @@ fun ListRow(
     highlighted: Boolean = false,
     menu: List<Pair<String, () -> Unit>> = emptyList(),
     onLongClick: (() -> Unit)? = null,       // long-press: start ticking (select mode)
+    dimTitle: Boolean = false,              // greyed (a podcast episode already played)
+    badge: (@Composable () -> Unit)? = null,  // between the picture or number and the title
 ) {
     Row(
         Modifier
@@ -146,10 +151,14 @@ fun ListRow(
             leading()
             Box(Modifier.width(16.dp))
         }
+        if (badge != null) {
+            badge()
+            Box(Modifier.width(12.dp))
+        }
         Column(Modifier.weight(1f)) {
             Text(
                 title, fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                color = if (highlighted) Lux.accent else Lux.text,
+                color = if (highlighted) Lux.accent else if (dimTitle) Lux.dim else Lux.text,
             )
             if (subtitle != null) {
                 Text(subtitle, fontSize = 14.sp, color = Lux.dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -188,11 +197,25 @@ fun SongRow(
     leading: (@Composable () -> Unit)? = null,
     subtitle: String = "${track.artist} (${formatTime(track.totalTime)})",
     onLongClick: (() -> Unit)? = null,
+    played: Boolean = false,        // a podcast episode listened to: a check, and the title greyed
+    percent: Int? = null,           // how far in (shown after the length)
 ) {
+    val line = if (percent != null) "$subtitle · $percent%" else subtitle
+    val check: (@Composable () -> Unit)? = if (played) ({ PlayedCheck() }) else null
     if (leading == null && number != null) {
-        ListRow(track.displayName, subtitle, onClick, leading = { TrackNumber(number) }, highlighted = current, menu = menu, onLongClick = onLongClick)
+        ListRow(track.displayName, line, onClick, leading = { TrackNumber(number) }, highlighted = current, menu = menu,
+            onLongClick = onLongClick, dimTitle = played, badge = check)
     } else {
-        ListRow(track.displayName, subtitle, onClick, leading = leading, highlighted = current, menu = menu, onLongClick = onLongClick)
+        ListRow(track.displayName, line, onClick, leading = leading, highlighted = current, menu = menu,
+            onLongClick = onLongClick, dimTitle = played, badge = check)
+    }
+}
+
+/** Listened to: a check in an accent circle. */
+@Composable
+fun PlayedCheck() {
+    Box(Modifier.size(24.dp).clip(CircleShape).background(Lux.accent), contentAlignment = Alignment.Center) {
+        Icon(Icons.Filled.Check, "Played", tint = Lux.onAccent, modifier = Modifier.size(16.dp))
     }
 }
 
