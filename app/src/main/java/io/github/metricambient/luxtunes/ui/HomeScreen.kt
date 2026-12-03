@@ -12,6 +12,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.activity.compose.BackHandler
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.Folder
@@ -187,6 +188,22 @@ fun HomeScreen(nav: NavHostController) {
     if (tabName !in tabs) tabName = tabs.first()
     val tabStates = rememberSaveableStateHolder()
     val query = ""          // (searching is the Search screen now)
+
+    // Back on the overview: the first press only says so; a second one within a few seconds
+    // leaves the app (pressing Back to get here should not close it by accident). Declared
+    // first, so Back while ticking (below) still just stops ticking.
+    val activity = LocalContext.current as? android.app.Activity
+    var backAt by remember { mutableStateOf(0L) }
+    BackHandler {
+        val now = android.os.SystemClock.uptimeMillis()
+        if (now - backAt < 2_500) {
+            backAt = 0L
+            activity?.moveTaskToBack(true)
+        } else {
+            backAt = now
+            Notice.show("Press Back again to leave LuxTunes.")
+        }
+    }
 
     // Select mode: ticked artist names / album keys / song IDs.
     var selecting by remember { mutableStateOf(false) }

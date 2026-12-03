@@ -167,6 +167,18 @@ private fun shuffleBy(saved: ArtistPlay) = if (saved == ArtistPlay.SHUFFLE_ALBUM
 /** "11 songs · 42m" */
 private fun lengthOf(tracks: List<Track>) = "${plural(tracks.size, "song")} · ${formatLength(tracks.sumOf { it.totalTime })}"
 
+/** "5 episodes · 4h, 12m · 1.2 GB": a podcast's episodes, their length, and their space on the phone. */
+private fun episodesOf(tracks: List<Track>): String {
+    val bytes = tracks.sumOf { (it.raw["size"] as? Number)?.toLong() ?: 0L }
+    val space = when {
+        bytes >= 1_000_000_000L -> "%.2f GB".format(bytes / 1e9)
+        bytes >= 1_000_000L -> "%.0f MB".format(bytes / 1e6)
+        bytes > 0 -> "%.0f KB".format(bytes / 1e3)
+        else -> null
+    }
+    return listOfNotNull(plural(tracks.size, "episode"), formatLength(tracks.sumOf { it.totalTime }), space).joinToString(" · ")
+}
+
 @Composable
 private fun Missing(nav: NavHostController, what: String) {
     Column(Modifier.fillMaxSize()) {
@@ -188,8 +200,11 @@ fun AlbumScreen(nav: NavHostController, key: String) {
     if (seen.isEmpty()) seen += album.tracks.map { it.id }
     PageAccent(album.artTrack)
     val menu = groupMenu(album.tracks, nav, album.name, radio = true)
+    // A podcast: its episodes and how much space they take on the phone, as on the computer.
+    val isPodcast = album.tracks.first().mediaKind == "podcast"
     val info = album.artist + "\n" +
-        (listOf(if (album.year > 0) "${album.year}" else "") + lengthOf(album.tracks)).filter { it.isNotBlank() }.joinToString(" · ")
+        (listOf(if (album.year > 0) "${album.year}" else "") +
+            (if (isPodcast) episodesOf(album.tracks) else lengthOf(album.tracks))).filter { it.isNotBlank() }.joinToString(" · ")
     PlayCardFor(
         key = "album:${album.key}",
         play = { playWith(app, nav, album.tracks, ArtistPlay.FROM_TOP) },
