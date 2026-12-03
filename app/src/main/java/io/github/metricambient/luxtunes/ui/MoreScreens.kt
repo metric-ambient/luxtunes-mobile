@@ -162,7 +162,8 @@ private val HELP: List<Pair<String, String>> = listOf(
         "At the top of the Podcasts tab:\n" +
         "• Subscribe…: paste the podcast's feed address (its RSS link, usually on the " +
         "podcast's website). You get its newest episode.\n" +
-        "• Refresh All: gets the new episodes of every podcast you subscribe to. While it runs, " +
+        "• Refresh All: gets the new episodes of every podcast you subscribe to: only ones that " +
+        "came out after the newest one you have. While it runs, " +
         "it turns into Cancel.\n" +
         "• Settings: Podcast Settings (below).\n\n" +
         "Open a podcast to see its episodes. Beside All Episodes, Refresh gets the new episodes of " +

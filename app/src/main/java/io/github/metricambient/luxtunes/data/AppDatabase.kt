@@ -808,6 +808,18 @@ class AppDatabase(context: Context) : SQLiteOpenHelper(context, "app.db", null, 
             "feed_url = ? AND guid = ?", arrayOf(url, guid))
     }
 
+    /** When each downloaded episode came out: song ID (upper case) to its ISO date. */
+    fun episodeDates(): Map<String, String> {
+        val out = HashMap<String, String>()
+        for (t in listOf("podcast_episodes", "phone_podcast_episodes")) {
+            for (r in rows("SELECT track_id, published FROM $t WHERE track_id IS NOT NULL AND published IS NOT NULL")) {
+                val id = r["track_id"] as? String ?: continue
+                out[id.uppercase()] = r["published"] as? String ?: continue
+            }
+        }
+        return out
+    }
+
     /** Which feed each downloaded episode came from: song ID to feed address. */
     fun episodeFeeds(): Map<String, String> {
         val out = HashMap<String, String>()

@@ -184,4 +184,16 @@ class PodcastFeedTest {
         val left = Remainder.parse("""{"tracks": [{"id": "00000000000000bb", "position": 240000}]}""")!!
         assertTrue("00000000000000BB" in left.positions)
     }
+
+    @Test
+    fun refreshTakesOnlyEpisodesNewerThanTheNewestKnown() {
+        fun ep(guid: String, date: String?) = PodcastFeed.Episode(guid, "Episode $guid", "https://example.com/$guid.mp3", date)
+        val feed = listOf(ep("13", "2026-03-01T10:00:00Z"), ep("12", "2026-02-20T10:00:00Z"),
+            ep("11", "2026-02-10T10:00:00Z"), ep("old", "2025-01-01T10:00:00Z"), ep("nodate", null))
+        // Known up to episode 11: only 13 and 12 are new (never the old one LuxTunes did not list).
+        val got = Podcasts.newEpisodes(feed, setOf("11"), "2026-02-10T10:00:00Z")
+        assertEquals(listOf("13", "12"), got.map { it.guid })
+        // Nothing known about the podcast: nothing is downloaded, only listed.
+        assertTrue(Podcasts.newEpisodes(feed, emptySet(), null).isEmpty())
+    }
 }

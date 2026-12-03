@@ -200,6 +200,12 @@ fun AlbumScreen(nav: NavHostController, key: String) {
     val episodeFeeds by Podcasts.episodeFeeds.collectAsState()
     val feedUrl = if (album.tracks.first().mediaKind == "podcast") PodcastUi.feedFor(album, feeds, episodeFeeds) else null
     app.repository.placesChanged.collectAsState().value     // read here, so the list redraws as places change
+    // A podcast's episodes: newest first (by when each came out, else when it was added).
+    val dates by Podcasts.episodeDates.collectAsState()
+    val shown = if (album.tracks.first().mediaKind != "podcast") album.tracks
+    else album.tracks.sortedByDescending { t ->
+        dates[t.id.uppercase()] ?: (t.raw["release_date"] as? String) ?: (t.raw["date_added"] as? String) ?: ""
+    }
     // Beside it, Refresh: just this podcast (it asks first). While podcasts are being checked
     // or downloaded, it is Cancel, as on the Podcasts tab.
     val busy by Podcasts.busy.collectAsState()
@@ -212,7 +218,7 @@ fun AlbumScreen(nav: NavHostController, key: String) {
     })
     Page(nav, menu, album.name, album.tracks, radio = { startRadio(app, nav, "album", album.tracks.first()) }) {
         pageTop(album.artTrack, album.name, info, maxArt = 176.dp, toggles = allEpisodes)
-        itemsIndexed(album.tracks, key = { _, t -> t.id }) { i, t ->
+        itemsIndexed(shown, key = { _, t -> t.id }) { i, t ->
             // A podcast: a check once an episode is played, and how far in you are.
             val podcast = t.mediaKind == "podcast"
             val place = if (podcast) app.repository.resumePosition(t) else 0L
@@ -220,7 +226,7 @@ fun AlbumScreen(nav: NavHostController, key: String) {
                 track = t,
                 number = if (t.trackNumber > 0) t.trackNumber else i + 1,
                 current = t.id == playerState.currentId,
-                onClick = { tapSong(app, nav, album.tracks, i) },
+                onClick = { tapSong(app, nav, shown, i) },
                 menu = songMenu(t, nav),
                 played = podcast && t.playCount >= 1,
                 percent = if (place > 0 && t.totalTime > 0) (place * 100 / t.totalTime).toInt().takeIf { it in 1..99 } else null,

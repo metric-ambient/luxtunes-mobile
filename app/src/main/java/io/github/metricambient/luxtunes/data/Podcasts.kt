@@ -97,6 +97,10 @@ object Podcasts {
     /** Which feed each downloaded episode came from (song ID in upper case to feed address). */
     val episodeFeeds: StateFlow<Map<String, String>> = _episodeFeeds.asStateFlow()
 
+    private val _episodeDates = MutableStateFlow<Map<String, String>>(emptyMap())
+    /** When each downloaded episode came out (song ID in upper case to its ISO date), for newest-first lists. */
+    val episodeDates: StateFlow<Map<String, String>> = _episodeDates.asStateFlow()
+
     private val _version = MutableStateFlow(0)
     /** Goes up whenever the episode lists change (screens read them again). */
     val version: StateFlow<Int> = _version.asStateFlow()
@@ -148,6 +152,7 @@ object Podcasts {
                 )
             }.sortedBy { it.title.lowercase() }
             _episodeFeeds.value = db.episodeFeeds()
+            _episodeDates.value = db.episodeDates()
             _version.value++
         } catch (e: Exception) {
             Log.w(TAG, "couldn't read the podcasts: $e")
@@ -242,6 +247,37 @@ object Podcasts {
         refresh(_feeds.value.filter { it.url == url })
     }
 
+    /**
+     * The date a refresh counts from, the latest of: the newest episode already listed for this
+     * podcast (on the phone or by LuxTunes), the newest of its episodes in the library (when it
+     * came out, else when it was added), and when it was subscribed to. Null when none is known:
+     * then a refresh only lists the episodes and downloads none.
+     */
+    private fun newestKnown(info: FeedInfo): String? {
+        val r = repo!!
+        val db = r.db
+        val listed = db.podcastEpisodes(info.url).mapNotNull { (it["published"] as? String)?.ifBlank { null } }.maxOrNull()
+        val added = db.libraryFeeds().firstOrNull { it["url"] == info.url }?.let { (it["added"] as? String)?.ifBlank { null } }
+        val feeds = _episodeFeeds.value
+        val dates = _episodeDates.value
+        val inLibrary = r.state.value.allTracks
+            .filter { t -> t.mediaKind == "podcast" && (feeds[t.id.uppercase()] == info.url || t.album.equals(info.title, ignoreCase = true)) }
+            .mapNotNull { t ->
+                dates[t.id.uppercase()] ?: (t.raw["release_date"] as? String)?.ifBlank { null } ?: (t.raw["date_added"] as? String)?.ifBlank { null }
+            }.maxOrNull()
+        return listOfNotNull(listed, added, inLibrary).maxOrNull()
+    }
+
+    /**
+     * What a refresh downloads: episodes not listed before AND published after `cutoff`, newest
+     * first. Never the podcast's older episodes (All Episodes lists them, to download by hand).
+     */
+    fun newEpisodes(episodes: List<PodcastFeed.Episode>, known: Set<String>, cutoff: String?): List<PodcastFeed.Episode> {
+        if (cutoff == null) return emptyList()
+        return episodes.filter { it.guid !in known && it.published != null && it.published > cutoff }
+            .sortedByDescending { it.published }
+    }
+
     private fun refresh(list: List<FeedInfo>) {
         if (list.isEmpty()) return
         start(list.singleOrNull()?.url) {
@@ -252,10 +288,11 @@ object Podcasts {
                 showBar(Bar("Checking ${i + 1} of ${list.size}: ${info.title}", i.toFloat() / list.size, feedUrl = info.url))
                 try {
                     val feed = fetchFeed(info.url)
+                    val cutoff = newestKnown(info)
                     val known = db.knownGuids(info.url)
                     savePhoneFeed(feed, null)
-                    db.savePhoneEpisodes(info.url, feed.episodes)
-                    for (e in feed.episodes) if (e.guid !in known) wanted += feed to e
+                    db.savePhoneEpisodes(info.url, feed.episodes)       // the All Episodes list, brought up to date
+                    wanted += newEpisodes(feed.episodes, known, cutoff).map { feed to it }
                 } catch (e: Stopped) {
                     throw e
                 } catch (e: Exception) {

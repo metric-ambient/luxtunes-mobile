@@ -400,7 +400,9 @@ fun PodcastDialogs() {
                         (if (one != null) "Check \u201c${one.title}\u201d for new episodes, and download them? " +
                             "This connects to the podcast's website."
                         else "Check ${plural(a.count, "podcast")} for new episodes, and download them? " +
-                            "This connects to the podcasts' websites.") + mobileNote
+                            "This connects to the podcasts' websites.") +
+                            "\n\nOnly episodes that came out after the newest one you have are downloaded. " +
+                            "Older ones are listed in All Episodes." + mobileNote
                     )
                 },
                 confirmButton = {
