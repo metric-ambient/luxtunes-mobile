@@ -76,6 +76,7 @@ class PlaybackService : MediaLibraryService() {
     private val saveTicker = object : Runnable {
         override fun run() {
             savePosition()
+            if (exo.isPlaying) notePlace()
             if (exo.isPlaying) handler.postDelayed(this, 5_000)
         }
     }
@@ -225,6 +226,25 @@ class PlaybackService : MediaLibraryService() {
         )
     }
 
+    /** Podcasts and audiobooks (bookmarkable) remember where you stopped. */
+    private fun remembersPlace(t: Track?): Boolean =
+        (t?.raw?.get("bookmarkable") as? Number)?.toLong()?.let { it != 0L } == true
+
+    /** Note the place in the item playing (from the file's start), if it remembers one. */
+    private fun notePlace(flush: Boolean = false) {
+        val t = trackOf(exo.currentMediaItem) ?: return
+        if (!remembersPlace(t)) return
+        repository.notePosition(t.id, exo.currentPosition + t.startTime, flush)
+    }
+
+    /** Start an item that remembers its place where you stopped (not in its first or last seconds). */
+    private fun resumePlace(t: Track?) {
+        if (t == null || !remembersPlace(t)) return
+        val at = repository.resumePosition(t) - t.startTime
+        val length = (if (t.stopTime > 0) t.stopTime else t.totalTime) - t.startTime
+        if (at > 2_000 && (length <= 0 || at < length - 10_000)) exo.seekTo(at)
+    }
+
     private fun saveQueue() {
         memory.saveQueue((0 until exo.mediaItemCount).map { exo.getMediaItemAt(it).mediaId })
     }
@@ -280,8 +300,11 @@ class PlaybackService : MediaLibraryService() {
                     reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT)
             ) {
                 repository.recordPlay(previous)      // it played to the end
+                // Finished: a podcast or audiobook starts from the beginning next time.
+                if (remembersPlace(repository.track(previous))) repository.notePosition(previous, 0, flush = true)
             }
             currentId = mediaItem?.mediaId
+            if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT) resumePlace(trackOf(mediaItem))
             if (exo.playWhenReady) currentId?.let(HeardThisSession::add)
             // Repeat All with Shuffle on: each new pass through the list is shuffled again.
             val index = exo.currentMediaItemIndex
@@ -295,6 +318,13 @@ class PlaybackService : MediaLibraryService() {
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             if (isPlaying) exo.currentMediaItem?.mediaId?.let(HeardThisSession::add)
+            else if (exo.playbackState != Player.STATE_ENDED) notePlace(flush = true)    // paused: where you stopped
+        }
+
+        override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
+            // Moved while paused (a seek, or Back to the start): that is where you stopped now.
+            if (reason == Player.DISCONTINUITY_REASON_SEEK && !exo.isPlaying &&
+                oldPosition.mediaItemIndex == newPosition.mediaItemIndex) notePlace()
         }
 
         override fun onTracksChanged(tracks: Tracks) {
@@ -319,7 +349,10 @@ class PlaybackService : MediaLibraryService() {
 
         override fun onPlaybackStateChanged(playbackState: Int) {
             // The last song of the list played to the end.
-            if (playbackState == Player.STATE_ENDED) exo.currentMediaItem?.mediaId?.let { repository.recordPlay(it) }
+            if (playbackState == Player.STATE_ENDED) exo.currentMediaItem?.mediaId?.let {
+                repository.recordPlay(it)
+                if (remembersPlace(repository.track(it))) repository.notePosition(it, 0, flush = true)
+            }
         }
     }
 

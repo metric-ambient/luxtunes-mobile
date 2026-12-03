@@ -41,6 +41,8 @@ data class LibraryState(
     val audiobooks: List<Album> = emptyList(),      // one per book
     val allTracks: List<Track> = emptyList(),       // every kind
     val playlists: List<Playlist> = emptyList(),    // LuxTunes' order, then the phone's
+    val folders: List<PlaylistFolder> = emptyList(),    // playlist folders, A-Z (only with playlistFolders)
+    val playlistFolders: Boolean = false,           // LuxTunes 0.9.9 sends folders and takes them back
     val references: Map<String, String> = emptyMap(),   // playlists rules point to (id -> name), not shown
     val formatVersion: Int = 1,                     // library.db format; 2+ = playlists go back to LuxTunes
     val pendingCount: Int = 0,                      // songs with changes not yet sent
@@ -132,6 +134,7 @@ class Repository(private val context: Context, private val prefs: Prefs) {
     private var pending: MutableMap<String, PendingEntry> = mutableMapOf()
     private var edits: MutableMap<String, PlaylistEdit> = mutableMapOf()
     private var tagEdits: MutableMap<String, TagEdit> = mutableMapOf()
+    private var folderEdits: MutableMap<String, FolderEdit> = mutableMapOf()
 
     // Whether each album's cover file is there, so a long list checks each album once,
     // not every song (each check is a trip to the phone's storage). Cleared at each import.
@@ -170,7 +173,7 @@ class Repository(private val context: Context, private val prefs: Prefs) {
             }
             if (folder == null) {
                 val message = if (found.cardMissing) {
-                    "The SD card with your LuxTunes library isn't in the phone, and there's no LuxTunes library " +
+                    "The SD card with your LuxTunes library is not in the phone, and there is no LuxTunes library " +
                         "in internal storage either. Put the card back, or sync this phone from LuxTunes to " +
                         "internal storage (\"Sync to\" on the phone's page), then rescan."
                 } else {
@@ -189,6 +192,7 @@ class Repository(private val context: Context, private val prefs: Prefs) {
             val stamp = db.meta("imported_stamp")
             // A Wi-Fi sync is under way: its new library.db is taken in when it is done.
             if (!WifiSync.holdingLibrary) importIfNew(folder)
+            removeOldEpisodes(folder)               // Podcast Settings, for the phone's own downloads
             writeChangesFileSafely(folder)
             publish(folder, null)
             // Wi-Fi sync: the phone's pairing file, and what the last USB sync said about the computer.
@@ -204,7 +208,7 @@ class Repository(private val context: Context, private val prefs: Prefs) {
             }
         } catch (e: Exception) {
             Log.e(TAG, "refresh failed", e)
-            publish(_state.value.folder, "Couldn't read the LuxTunes folder: ${e.message}")
+            publish(_state.value.folder, "Could not read the LuxTunes folder: ${e.message}")
         }
     }
 
@@ -270,7 +274,10 @@ class Repository(private val context: Context, private val prefs: Prefs) {
         pending = db.loadPending().toMutableMap()
         edits = db.loadEdits().associateBy { it.id }.toMutableMap()
         tagEdits = db.loadTagEdits().associateBy { it.id }.toMutableMap()
+        folderEdits = db.loadFolderEdits().associateBy { it.id }.toMutableMap()
         refreshEqualizer()
+        refreshPodcastSettings()
+        loadPlaces()
         loadedFromDb = true
     }
 
@@ -346,10 +353,13 @@ class Repository(private val context: Context, private val prefs: Prefs) {
                 // old one must not be sent to this one.
                 Log.i(TAG, "library changed ($oldId -> $newId): dropping pending changes")
                 db.clearPending()
+                db.deletePositions(places.keys.toList())
+                places.clear()
                 pending.clear()
                 db.clearEdits()
                 edits.clear()
                 tagEdits.clear()
+                folderEdits.clear()
             }
             // What LuxTunes took is in this library.db now. A playlist made on the
             // phone that isn't there (LuxTunes skipped it, or the sync stopped
@@ -364,6 +374,15 @@ class Repository(private val context: Context, private val prefs: Prefs) {
             }
             db.dropDeliveredEdits()
             edits = db.loadEdits().associateBy { it.id }.toMutableMap()
+            // Folders the same way: one made on the phone that isn't there is sent again.
+            db.setMeta("playlist_folders", info["playlist_folders"])
+            val foldersThere = db.loadFolders().map { it.id.uppercase() }.toSet()
+            val folderMissing = folderEdits.values.filter {
+                it.state == PlaylistEdit.DELIVERED && it.action == "create" && it.id.uppercase() !in foldersThere
+            }
+            db.setFolderEditStates(folderMissing.map { it.id }, PlaylistEdit.NEW)
+            db.deleteFolderEdits(folderEdits.values.filter { it.state == PlaylistEdit.DELIVERED && it !in folderMissing }.map { it.id })
+            folderEdits = db.loadFolderEdits().associateBy { it.id }.toMutableMap()
             // Songs added on the phone that LuxTunes now has are its songs; ones it
             // took but doesn't have (an older LuxTunes, a stopped sync) are sent again.
             val have = db.loadTracks().map { it.id.uppercase() }.toSet()
@@ -376,6 +395,18 @@ class Repository(private val context: Context, private val prefs: Prefs) {
             )
             db.setMeta("phone_imports", info["phone_imports"])
             db.setMeta("podcast_feeds", info["podcast_feeds"])
+            // Where you stopped: what LuxTunes took is its bookmark_time now.
+            db.setMeta("positions", info["positions"])
+            val taken = places.filterValues { it.state == PlaylistEdit.DELIVERED }.keys.toList()
+            db.deletePositions(taken)
+            for (id in taken) places.remove(id)
+            // Podcast Settings: LuxTunes' from now on, unless changed here and not taken yet.
+            if (db.meta("podcast_settings_state") == "delivered") db.setMeta("podcast_settings_state", null)
+            if (info["positions"] == "1" && db.meta("podcast_settings_state") == null) {
+                db.setMeta("podcast_unplayed_days", info["podcast_remove_unplayed_days"]?.trim()?.ifEmpty { null })
+                db.setMeta("podcast_played_days", info["podcast_remove_played_days"]?.trim()?.ifEmpty { null })
+            }
+            refreshPodcastSettings()
             settlePodcastSubscriptions(info["podcast_feeds"] == "1")
             // Details edited on the phone: a LuxTunes that takes them has them in this
             // library.db now; an older one ignored them, so they're sent again.
@@ -465,10 +496,20 @@ class Repository(private val context: Context, private val prefs: Prefs) {
         }
         db.savePending(after)
         for (e in after) if (e.isEmpty) pending.remove(e.id) else pending[e.id] = e
+        val foldersArrived = folderEdits.values.filter { it.state == PlaylistEdit.WRITTEN && it.id.uppercase() !in remainder.folders }
+        db.setFolderEditStates(foldersArrived.map { it.id }, PlaylistEdit.DELIVERED)
+        for (e in foldersArrived) folderEdits[e.id] = e.copy(state = PlaylistEdit.DELIVERED)
         val arrived = edits.values.filter { it.state == PlaylistEdit.WRITTEN && it.id.uppercase() !in remainder.playlists }
         db.setEditStates(arrived.map { it.id }, PlaylistEdit.DELIVERED)
         for (e in arrived) edits[e.id] = e.copy(state = PlaylistEdit.DELIVERED)
         if (db.meta("eq_state") == "written") db.setMeta("eq_state", "delivered")
+        if (db.meta("podcast_settings_state") == "written") db.setMeta("podcast_settings_state", "delivered")
+        for ((id, p) in places.entries.toList()) {
+            if (p.state == PlaylistEdit.WRITTEN && id.uppercase() !in remainder.positions) {
+                val now = Place(p.position, PlaylistEdit.DELIVERED)
+                if (places.replace(id, p, now)) db.savePosition(id, p.position, PlaylistEdit.DELIVERED)
+            }
+        }
         val editsArrived = tagEdits.values.filter { it.state == PlaylistEdit.WRITTEN && it.id.uppercase() !in remainder.edited }
         db.setTagEditStates(editsArrived.map { it.id }, PlaylistEdit.DELIVERED)
         for (e in editsArrived) tagEdits[e.id] = e.copy(state = PlaylistEdit.DELIVERED)
@@ -499,6 +540,9 @@ class Repository(private val context: Context, private val prefs: Prefs) {
         // Playlists only go to a LuxTunes that understands them (format 2), else they wait.
         val v2 = (db.meta("format_version")?.toIntOrNull() ?: 1) >= 2
         val waiting = if (v2) edits.values.filter { it.state != PlaylistEdit.DELIVERED }.sortedBy { it.created } else emptyList()
+        // Playlist folders: only to a LuxTunes that takes them (info.playlist_folders).
+        val foldersOk = v2 && db.meta("playlist_folders") == "1"
+        val waitingFolders = if (foldersOk) folderEdits.values.filter { it.state != PlaylistEdit.DELIVERED }.sortedBy { it.created } else emptyList()
         val eqState = db.meta("eq_state").orEmpty()
         val eqJson = if (v2 && (eqState == "new" || eqState == "written")) db.meta("eq_phone") else null
         val added = if (v2) db.loadPhoneTrackRows().filter { it.second != PlaylistEdit.DELIVERED } else emptyList()
@@ -508,23 +552,35 @@ class Repository(private val context: Context, private val prefs: Prefs) {
         val subs = if (v2 && db.meta("podcast_feeds") == "1") {
             db.podcastSubscriptions().map { (url, sub) -> ChangesJson.subscriptionEntry(url, sub.first, sub.second) }
         } else emptyList()
+        // Where you stopped, and Podcast Settings: only to a LuxTunes that takes them (info.positions).
+        val positionsOk = v2 && db.meta("positions") == "1"
+        val placesOut = if (positionsOk) {
+            places.filterValues { it.state != PlaylistEdit.DELIVERED }.mapValues { it.value.position }
+        } else emptyMap()
+        val settingsState = db.meta("podcast_settings_state")
+        val settingsOut = if (positionsOk && (settingsState == "new" || settingsState == "written")) {
+            ChangesJson.podcastSettingsEntry(db.meta("podcast_unplayed_days")?.toIntOrNull(), db.meta("podcast_played_days")?.toIntOrNull())
+        } else null
         val text = ChangesJson.build(
-            entries, db.meta("library_id"), if (v2) waiting.map { ChangesJson.playlistEntry(it) } else null, eqJson,
+            entries, db.meta("library_id"), if (v2) waiting.map { ChangesJson.playlistEntry(it, foldersOk) } else null, eqJson,
             if (v2) added.map { ChangesJson.addedTrackEntry(it.first) } else null,
             if (v2) edited.map { TagFields.entry(it) } else null,
             newName,
             subs,
+            placesOut,
+            settingsOut,
+            waitingFolders.map { ChangesJson.folderEntry(it) },
         )
         val current = if (file.isFile) runCatching { file.readText() }.getOrNull() else null
         if (entries.isEmpty() && waiting.isEmpty() && eqJson == null && added.isEmpty() && edited.isEmpty() && newName == null &&
-            subs.isEmpty() &&
+            subs.isEmpty() && placesOut.isEmpty() && settingsOut == null && waitingFolders.isEmpty() &&
             (current == null || ChangesJson.isEmptied(current))
         ) return
         if (text != current) {
             // Written in place (not via a renamed temp file), so the copy the
             // computer sees over USB stays the same file, just updated.
             file.writeText(text)
-            if (file.readText() != text) throw java.io.IOException("changes.json didn't save correctly")
+            if (file.readText() != text) throw java.io.IOException("changes.json did not save correctly")
             db.setMeta("changes_text", text)
             changesWritten = System.currentTimeMillis()
             Log.i(TAG, "wrote changes.json: ${entries.size} songs")
@@ -539,10 +595,21 @@ class Repository(private val context: Context, private val prefs: Prefs) {
             for (e in marked) pending[e.id] = e
         }
         if (eqJson != null && eqState == "new") db.setMeta("eq_state", "written")
+        if (settingsOut != null && settingsState == "new") db.setMeta("podcast_settings_state", "written")
+        for ((id, position) in placesOut) {
+            val p = places[id] ?: continue
+            // Only if it is still the place written (not moved on meanwhile).
+            if (p.state == PlaylistEdit.NEW && p.position == position && places.replace(id, p, Place(position, PlaylistEdit.WRITTEN))) {
+                db.savePosition(id, position, PlaylistEdit.WRITTEN)
+            }
+        }
         db.setPhoneTrackStates(added.filter { it.second == PlaylistEdit.NEW }.map { it.first["id"] as String }, PlaylistEdit.WRITTEN)
         val newTagEdits = edited.filter { it.state == PlaylistEdit.NEW }
         db.setTagEditStates(newTagEdits.map { it.id }, PlaylistEdit.WRITTEN)
         for (e in newTagEdits) tagEdits[e.id] = e.copy(state = PlaylistEdit.WRITTEN)
+        val newFolders = waitingFolders.filter { it.state == PlaylistEdit.NEW }
+        db.setFolderEditStates(newFolders.map { it.id }, PlaylistEdit.WRITTEN)
+        for (e in newFolders) folderEdits[e.id] = e.copy(state = PlaylistEdit.WRITTEN)
         val newEdits = waiting.filter { it.state == PlaylistEdit.NEW }
         if (newEdits.isNotEmpty()) {
             db.setEditStates(newEdits.map { it.id }, PlaylistEdit.WRITTEN)
@@ -553,6 +620,9 @@ class Repository(private val context: Context, private val prefs: Prefs) {
     // ---- Building what the screens show ------------------------------------------------
 
     private fun publish(folder: File?, message: String?) {
+        val foldersOn = db.meta("playlist_folders") == "1"
+        val (shownFolders, folderParents) =
+            if (foldersOn) foldersShown() else emptyMap<String, PlaylistFolder>() to emptyMap<String, String?>()
         val all = libraryTracks.map { withPending(withTags(it)) }
             .sortedWith(compareBy({ sortText(it.sortName) }, { sortText(it.sortArtist) }))
         val music = all.filter { it.mediaKind == "music" }
@@ -631,12 +701,19 @@ class Repository(private val context: Context, private val prefs: Prefs) {
             podcasts = podcasts,
             audiobooks = audiobooks,
             allTracks = all,
-            playlists = playlistsShown(all, references),
+            playlists = playlistsShown(all, references).let { list ->
+                // Each playlist in a folder that is shown (one whose folder was deleted: one level up).
+                if (shownFolders.isEmpty()) list.map { it.copy(folderId = null) }
+                else list.map { it.copy(folderId = shownParent(it.folderId, shownFolders, folderParents)) }
+            },
+            folders = shownFolders.values.sortedBy { sortText(it.name) },
+            playlistFolders = foldersOn,
             references = references.mapValues { it.value.first },
             formatVersion = db.meta("format_version")?.toIntOrNull() ?: 1,
             pendingCount = (pending.values.filter { !it.isEmpty }.map { it.id } +
                 tagEdits.values.filter { it.state != PlaylistEdit.DELIVERED }.map { it.id }).toSet().size,
-            pendingPlaylists = edits.values.count { it.state != PlaylistEdit.DELIVERED },
+            pendingPlaylists = edits.values.count { it.state != PlaylistEdit.DELIVERED } +
+                folderEdits.values.count { it.state != PlaylistEdit.DELIVERED },
             takesTagEdits = db.meta("phone_edits") == "1",
             changesWritten = changesWritten,
             changesError = changesError,
@@ -665,6 +742,48 @@ class Repository(private val context: Context, private val prefs: Prefs) {
      * LuxTunes' playlists with the phone's changes laid over them, then the ones
      * made here; live smart playlists re-evaluated against the songs on the phone.
      */
+    /**
+     * The playlist folders as shown: LuxTunes' with the phone's changes laid over them, then
+     * the ones made here. Returns them by ID, and every folder's parent (deleted ones too), so
+     * what was in a deleted folder goes one level up, as LuxTunes does.
+     */
+    private fun foldersShown(): Pair<Map<String, PlaylistFolder>, Map<String, String?>> {
+        val parents = HashMap<String, String?>()
+        val all = LinkedHashMap<String, PlaylistFolder>()
+        for (f in db.loadFolders()) { all[f.id] = f; parents[f.id] = f.parentId }
+        for (e in folderEdits.values.sortedBy { it.created }) {
+            val old = all[e.id]
+            if (e.action == "delete") {
+                all.remove(e.id)
+            } else {
+                all[e.id] = PlaylistFolder(e.id, e.name.ifEmpty { old?.name ?: "Folder" }, e.parent,
+                    onPhone = e.action == "create", changed = e.state != PlaylistEdit.DELIVERED)
+                parents[e.id] = e.parent
+            }
+        }
+        val shown = LinkedHashMap<String, PlaylistFolder>()
+        for ((id, f) in all) shown[id] = f.copy(parentId = shownParent(f.parentId, all, parents, id))
+        return shown to parents
+    }
+
+    /** The nearest folder that is shown, going up from `id` (null: the top level). Never `self` or a loop. */
+    private fun shownParent(id: String?, shown: Map<String, PlaylistFolder>, parents: Map<String, String?>, self: String? = null): String? {
+        var p = id
+        val seen = HashSet<String>()
+        while (p != null) {
+            if (!seen.add(p) || p == self) return null
+            if (p in shown) {
+                // A folder inside its own folder (a loop): at the top level instead.
+                var up: String? = shown[p]?.parentId
+                val chain = HashSet<String>()
+                while (up != null && chain.add(up)) { if (up == self) return null; up = shown[up]?.parentId ?: parents[up] }
+                return p
+            }
+            p = parents[p]
+        }
+        return null
+    }
+
     private fun playlistsShown(all: List<Track>, references: Map<String, Pair<String, Set<String>>>): List<Playlist> {
         val base = db.loadPlaylists()
         val baseIds = base.map { it.id.uppercase() }.toSet()
@@ -679,7 +798,7 @@ class Repository(private val context: Context, private val prefs: Prefs) {
         }
         for (e in edits.values.sortedBy { it.created }) {
             if (e.action != "delete" && e.id.uppercase() !in baseIds) {
-                shown += applyEdit(Playlist(e.id, e.name, e.isSmart, emptyList(), onPhone = true), e)
+                shown += applyEdit(Playlist(e.id, e.name, e.isSmart, emptyList(), onPhone = true, folderId = e.folder), e)
             }
         }
         // Live smart playlists: the rules decide, on the songs that are here.
@@ -720,6 +839,7 @@ class Repository(private val context: Context, private val prefs: Prefs) {
     }
 
     private fun applyEdit(p: Playlist, e: PlaylistEdit): Playlist = p.copy(
+        folderId = if (e.moved) e.folder else p.folderId,
         name = e.name.ifEmpty { p.name },
         trackIds = if (e.isSmart) p.trackIds else e.items,
         smartInfo = if (e.isSmart) e.smartInfo else p.smartInfo,
@@ -765,18 +885,101 @@ class Repository(private val context: Context, private val prefs: Prefs) {
     private fun newId() = (1..16).map { "0123456789ABCDEF".random() }.joinToString("")
 
     /** A new plain playlist; `done` gets its ID (16 hex digits, the format LuxTunes uses). */
-    fun createPlaylist(name: String, trackIds: List<String>, done: (String) -> Unit = {}) {
+    /** `folder`: made inside this playlist folder (null: the top level). */
+    fun createPlaylist(name: String, trackIds: List<String>, folder: String? = null, done: (String) -> Unit = {}) {
         val id = newId()
-        editPlaylist(Playlist(id, name.trim().ifEmpty { "untitled playlist" }, false, trackIds, onPhone = true))
+        editPlaylist(Playlist(id, name.trim().ifEmpty { "untitled playlist" }, false, trackIds, onPhone = true, folderId = folder))
         done(id)
     }
 
-    fun createSmartPlaylist(name: String, rules: Smart.Playlist, done: (String) -> Unit = {}) {
+    fun createSmartPlaylist(name: String, rules: Smart.Playlist, folder: String? = null, done: (String) -> Unit = {}) {
         val id = newId()
         val (info, criteria) = Smart.encode(rules)
         editPlaylist(Playlist(id, name.trim().ifEmpty { "untitled playlist" }, true, emptyList(),
-            onPhone = true, smartInfo = info, smartCriteria = criteria))
+            onPhone = true, smartInfo = info, smartCriteria = criteria, folderId = folder))
         done(id)
+    }
+
+    /** Move a playlist into a folder (null: the top level). */
+    fun movePlaylist(playlistId: String, folder: String?) {
+        val p = editable(playlistId) ?: return
+        if (p.folderId == folder) return
+        editPlaylist(p.copy(folderId = folder))
+    }
+
+    // ---- Playlist folders (LuxTunes 0.9.9) ---------------------------------------------------
+
+    /** A new folder, inside `parent` (null: the top level). */
+    fun createFolder(name: String, parent: String?) {
+        editFolder(FolderEdit(newId(), "create", name.trim().ifEmpty { "untitled folder" }, parent))
+    }
+
+    fun renameFolder(id: String, name: String) {
+        val f = _state.value.folders.firstOrNull { it.id == id } ?: return
+        editFolder(FolderEdit(id, "update", name.trim().ifEmpty { f.name }, f.parentId))
+    }
+
+    /** Move a folder into another (null: the top level); never into itself or a folder inside it. */
+    fun moveFolder(id: String, parent: String?) {
+        val f = _state.value.folders.firstOrNull { it.id == id } ?: return
+        if (parent != null && (parent == id || parent in folderAndInside(id))) return
+        editFolder(FolderEdit(id, "update", f.name, parent))
+    }
+
+    /** This folder and every folder inside it (at any depth). */
+    fun folderAndInside(id: String): Set<String> {
+        val folders = _state.value.folders
+        val found = mutableSetOf(id)
+        var grew = true
+        while (grew) {
+            grew = false
+            for (f in folders) if (f.parentId in found && found.add(f.id)) grew = true
+        }
+        return found
+    }
+
+    /** Delete a folder. Its playlists and folders are kept: they go up one level (LuxTunes does the same). */
+    fun deleteFolder(id: String) {
+        val f = _state.value.folders.firstOrNull { it.id == id } ?: return
+        editFolder(FolderEdit(id, "delete"), movedUpTo = f.parentId)
+    }
+
+    private fun editFolder(e: FolderEdit, movedUpTo: String? = null) {
+        scope.launch {
+            lock.withLock {
+                ensureLoaded()
+                val old = folderEdits[e.id]
+                val inLuxTunes = db.loadFolders().any { it.id == e.id } || old?.state == PlaylistEdit.DELIVERED
+                if (e.action == "delete") {
+                    // What the phone itself put in it, waiting to go: one level up.
+                    for (pe in edits.values.filter { it.folder == e.id && it.action != "delete" }) {
+                        val moved = pe.copy(folder = movedUpTo, moved = true, state = PlaylistEdit.NEW)
+                        db.saveEdit(moved); edits[pe.id] = moved
+                    }
+                    for (fe in folderEdits.values.filter { it.parent == e.id && it.action != "delete" }) {
+                        val moved = fe.copy(parent = movedUpTo, state = PlaylistEdit.NEW)
+                        db.saveFolderEdit(moved); folderEdits[fe.id] = moved
+                    }
+                }
+                if (e.action == "delete" && !inLuxTunes && (old == null || old.state == PlaylistEdit.NEW)) {
+                    // Never left the phone: just forget it.
+                    db.deleteFolderEdits(listOf(e.id))
+                    folderEdits.remove(e.id)
+                } else {
+                    val action = when {
+                        e.action == "delete" -> "delete"
+                        inLuxTunes -> "update"
+                        else -> "create"
+                    }
+                    val saved = e.copy(action = action, created = old?.created ?: e.created, state = PlaylistEdit.NEW)
+                    db.saveFolderEdit(saved)
+                    folderEdits[e.id] = saved
+                }
+                val folder = _state.value.folder
+                if (folder != null) writeChangesFileSafely(folder)
+                publish(folder, _state.value.message)
+            }
+        }
     }
 
     fun setSmartRules(playlistId: String, name: String, rules: Smart.Playlist) {
@@ -862,6 +1065,10 @@ class Repository(private val context: Context, private val prefs: Prefs) {
                         smartCriteria = if (p.isSmart) p.smartCriteria else null,
                         created = old?.created ?: System.currentTimeMillis(),
                         state = PlaylistEdit.NEW,
+                        // Its folder goes along when it moved from where LuxTunes has it (or was made in one).
+                        folder = p.folderId,
+                        moved = if (inLuxTunes) db.loadPlaylists().firstOrNull { it.id == p.id }?.folderId != p.folderId
+                            else p.folderId != null,
                     )
                     db.saveEdit(e)
                     edits[p.id] = e
@@ -975,6 +1182,124 @@ class Repository(private val context: Context, private val prefs: Prefs) {
             _adding.value = Adding(files.size, files.size, rows.size, skipped, failed, true, moving)
         }
     }
+
+    // ---- Where you stopped (podcasts and audiobooks) -----------------------------------------
+    // An item that remembers its place (bookmarkable) starts where you stopped: the phone's
+    // place, else LuxTunes' bookmark_time. The phone's place goes back in changes.json
+    // (LuxTunes 0.9.9, info.positions) and is dropped once a library.db has it.
+
+    private data class Place(val position: Long, val state: Int)
+    private val places = java.util.concurrent.ConcurrentHashMap<String, Place>()
+    @Volatile private var placesLoaded = false
+
+    private fun loadPlaces() {
+        if (placesLoaded) return
+        synchronized(places) {
+            if (placesLoaded) return
+            for ((id, p) in db.loadPositions()) places.putIfAbsent(id, Place(p.first, p.second))
+            placesLoaded = true
+        }
+    }
+
+    /** Where to start this item (ms from the file's start; 0: the beginning). */
+    fun resumePosition(t: Track): Long {
+        loadPlaces()
+        places[t.id]?.let { return it.position }
+        return (t.raw["bookmark_time"] as? Number)?.toLong()?.coerceAtLeast(0L) ?: 0L
+    }
+
+    /** Remember where you are in an item that remembers its place. `flush`: into changes.json now too. */
+    fun notePosition(id: String, position: Long, flush: Boolean = false) {
+        loadPlaces()
+        val p = maxOf(0L, position)
+        val old = places[id]
+        if (old != null && old.position == p && !flush) return
+        if (old == null || old.position != p) places[id] = Place(p, PlaylistEdit.NEW)
+        scope.launch {
+            lock.withLock {
+                places[id]?.let { db.savePosition(id, it.position, it.state) }    // the latest, whatever came first
+                if (flush) _state.value.folder?.let { writeChangesFileSafely(it) }
+            }
+        }
+    }
+
+    // ---- Podcast Settings ---------------------------------------------------------------------
+
+    /** Remove unplayed / played episodes after these many days (null: off). `computerKeeps`: LuxTunes takes them (0.9.9). */
+    data class PodcastSettings(val unplayedDays: Int? = null, val playedDays: Int? = null, val computerKeeps: Boolean = false)
+
+    private val _podcastSettings = MutableStateFlow(PodcastSettings())
+    val podcastSettings: StateFlow<PodcastSettings> = _podcastSettings.asStateFlow()
+
+    private fun refreshPodcastSettings() {
+        _podcastSettings.value = PodcastSettings(
+            db.meta("podcast_unplayed_days")?.toIntOrNull(),
+            db.meta("podcast_played_days")?.toIntOrNull(),
+            db.meta("positions") == "1",
+        )
+    }
+
+    /** Changed on the phone: kept here, sent to LuxTunes once, and applied to the phone's own downloads now. */
+    fun setPodcastSettings(unplayedDays: Int?, playedDays: Int?) {
+        val u = unplayedDays?.coerceIn(1, 3650)
+        val p = playedDays?.coerceIn(1, 3650)
+        _podcastSettings.value = _podcastSettings.value.copy(unplayedDays = u, playedDays = p)
+        scope.launch {
+            lock.withLock {
+                ensureLoaded()
+                db.setMeta("podcast_unplayed_days", u?.toString())
+                db.setMeta("podcast_played_days", p?.toString())
+                db.setMeta("podcast_settings_state", "new")
+                refreshPodcastSettings()
+                val folder = _state.value.folder ?: return@withLock
+                removeOldEpisodes(folder)
+                writeChangesFileSafely(folder)
+                publish(folder, _state.value.message)
+            }
+        }
+    }
+
+    /**
+     * Podcast Settings for episodes the phone downloaded itself that LuxTunes does not have
+     * yet: an unplayed one goes once its days since it was downloaded are up, a played one
+     * (played to the end) once its days since it was last played are up. One you are partway
+     * through stays. Everything that came from LuxTunes is LuxTunes' to remove (the next sync
+     * takes it off the phone). Nothing here goes online. (Called with `lock` held.)
+     */
+    private fun removeOldEpisodes(folder: File) {
+        val unplayed = db.meta("podcast_unplayed_days")?.toIntOrNull()
+        val played = db.meta("podcast_played_days")?.toIntOrNull()
+        if (unplayed == null && played == null) return
+        val now = System.currentTimeMillis()
+        val day = 24L * 60 * 60 * 1000
+        val byId = libraryTracks.associateBy { it.id }
+        val gone = ArrayList<String>()
+        for ((row, state) in db.loadPhoneTrackRows()) {
+            if (state == PlaylistEdit.DELIVERED || row["media_kind"] != "podcast") continue
+            val id = row["id"] as? String ?: continue
+            val t = byId[id] ?: continue
+            if (resumePosition(t) > 0) continue                     // partway through: stays
+            val p = pending[id]
+            val plays = t.playCount + (p?.plays ?: 0)
+            val days = (if (plays >= 1) played else unplayed) ?: continue
+            val since = if (plays >= 1) maxOf(p?.lastPlayed ?: 0L, isoMs(t.playDate)) else isoMs(row["date_added"] as? String)
+            if (since > 0 && now - since >= days * day) gone += id
+        }
+        if (gone.isEmpty()) return
+        for (id in gone) {
+            val file = LuxFolder.insideStrict(folder, byId[id]?.path) ?: continue
+            if (file.exists() && !file.delete()) Log.w(TAG, "couldn't remove ${file.path}")
+            else MediaScannerConnection.scanFile(context, arrayOf(file.path), null, null)
+        }
+        db.deleteTracks(gone)
+        db.deletePositions(gone)
+        for (id in gone) places.remove(id)
+        libraryTracks = libraryTracks.filter { it.id !in gone }
+        Log.i(TAG, "Podcast Settings removed ${gone.size} episodes downloaded on the phone")
+    }
+
+    private fun isoMs(text: String?): Long =
+        if (text.isNullOrBlank()) 0L else runCatching { java.time.Instant.parse(text.trim()).toEpochMilli() }.getOrDefault(0L)
 
     // ---- Podcast episodes downloaded on the phone -----------------------------------------
 

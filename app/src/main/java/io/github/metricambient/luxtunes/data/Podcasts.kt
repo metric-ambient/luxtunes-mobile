@@ -72,6 +72,8 @@ object Podcasts {
         val duration: Long?,
         val kind: String,
         val trackId: String?,
+        val plays: Int = 0,             // from LuxTunes (0.9.9): played to the end this many times
+        val position: Long? = null,     // from LuxTunes (0.9.9): where you stopped, ms
     )
 
     /** What the floating bar shows: progress (0..1, null: moving by itself), or the result once finished. */
@@ -167,12 +169,22 @@ object Podcasts {
                 duration = (r["duration"] as? Long)?.takeIf { it > 0 },
                 kind = (r["kind"] as? String).orEmpty(),
                 trackId = r["track_id"] as? String,
+                plays = (r["plays"] as? Long)?.toInt() ?: 0,
+                position = (r["position"] as? Long)?.takeIf { it > 0 },
             )
         }.sortedByDescending { it.published.orEmpty() }
     }
 
     /** Whether LuxTunes on the computer keeps podcast subscriptions (its library.db says so). */
     fun computerKeepsPodcasts(): Boolean = repo?.db?.meta("podcast_feeds") == "1"
+
+    /** On Wi-Fi (or a cable) now: Download All only goes ahead then. */
+    fun onWifi(context: Context): Boolean = runCatching {
+        val cm = context.getSystemService(ConnectivityManager::class.java) ?: return false
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
+        caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) ||
+            caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET)
+    }.getOrDefault(false)
 
     /** On mobile data (or another network that counts what it sends): episodes can be large. */
     fun onMobileData(context: Context): Boolean =
@@ -223,10 +235,16 @@ object Podcasts {
     }
 
     /** Check every subscribed podcast for new episodes, and download them. */
-    fun refreshAll() {
-        val list = _feeds.value
+    fun refreshAll() = refresh(_feeds.value)
+
+    /** Check just this podcast for new episodes (All Episodes' Refresh). */
+    fun refreshOne(url: String) {
+        refresh(_feeds.value.filter { it.url == url })
+    }
+
+    private fun refresh(list: List<FeedInfo>) {
         if (list.isEmpty()) return
-        start(null) {
+        start(list.singleOrNull()?.url) {
             val problems = ArrayList<String>()
             val wanted = ArrayList<Pair<PodcastFeed.Feed, PodcastFeed.Episode>>()
             val db = repo!!.db
@@ -262,15 +280,30 @@ object Podcasts {
     }
 
     /** Download one episode the feed lists (from All Episodes). */
-    fun download(episode: EpisodeInfo) {
-        val info = _feeds.value.firstOrNull { it.url == episode.feedUrl } ?: return
+    fun download(episode: EpisodeInfo) = downloadMany(listOf(episode))
+
+    /**
+     * Download these episodes of one podcast (one, or Download All), one after another.
+     * Cancel stops it: the one being downloaded leaves no file, the ones done stay.
+     */
+    fun downloadMany(episodes: List<EpisodeInfo>) {
+        val first = episodes.firstOrNull() ?: return
+        val info = _feeds.value.firstOrNull { it.url == first.feedUrl } ?: return
         start(info.url) {
             val feed = PodcastFeed.Feed(info.url, info.title, info.author, info.description, info.imageUrl)
-            val e = PodcastFeed.Episode(episode.guid, episode.title, episode.url, episode.published,
-                episode.description, episode.size, episode.duration, episode.kind)
-            val problems = downloadAll(listOf(feed to e)).map { it.removePrefix("\u0001") }
+            val list = episodes.map { episode ->
+                feed to PodcastFeed.Episode(episode.guid, episode.title, episode.url, episode.published,
+                    episode.description, episode.size, episode.duration, episode.kind)
+            }
+            val problems = downloadAll(list).map { it.removePrefix("\u0001") }
+            val got = list.size - problems.size
             finish(
-                if (problems.isEmpty()) "Downloaded “${episode.title}”." else "The episode could not be downloaded.",
+                when {
+                    list.size == 1 && problems.isEmpty() -> "Downloaded \u201c${first.title}\u201d."
+                    list.size == 1 -> "The episode could not be downloaded."
+                    problems.isEmpty() -> "${plural(got, "episode")} downloaded."
+                    else -> "${plural(got, "episode")} downloaded. Some had problems."
+                },
                 problems.takeIf { it.isNotEmpty() }?.let { Report("Download", it.joinToString("\n\n")) },
             )
         }

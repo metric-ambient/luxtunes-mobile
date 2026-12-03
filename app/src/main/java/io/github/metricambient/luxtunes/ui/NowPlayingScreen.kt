@@ -141,7 +141,7 @@ fun NowPlayingScreen(nav: NavHostController) {
             }
             SleepTimerBadge(alwaysShow = true)
             IconButton(onClick = { eqPopup = true }) {
-                Icon(Icons.Filled.Equalizer, "Equalizer", tint = if (eq.on) Lux.accent else Lux.icon)
+                Icon(Icons.Filled.Equalizer, if (eq.on) "Equalizer (on)" else "Equalizer", tint = if (eq.on) Lux.accent else Lux.icon)
             }
             if (track != null) {
                 IconButton(onClick = { Dialogs.show(DialogRequest.AddToPlaylist(listOf(track.id))) }) {

@@ -1,6 +1,11 @@
 package io.github.metricambient.luxtunes.ui
 
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -20,6 +25,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
@@ -28,11 +37,11 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -68,8 +77,9 @@ import java.util.Locale
 object PodcastUi {
     sealed interface Ask {
         data object Subscribe : Ask
-        data class Refresh(val count: Int) : Ask
+        data class Refresh(val count: Int, val url: String? = null) : Ask     // url: just that podcast
         data class Download(val episode: Podcasts.EpisodeInfo) : Ask
+        data class DownloadAll(val podcast: String, val episodes: List<Podcasts.EpisodeInfo>) : Ask
         data class Unsubscribe(val feed: Podcasts.FeedInfo) : Ask
         data class Description(val title: String, val text: String) : Ask
     }
@@ -79,6 +89,11 @@ object PodcastUi {
     /** Both always ask first: the app never goes online without a yes. */
     fun refresh() {
         ask.value = Ask.Refresh(Podcasts.feeds.value.size)
+    }
+
+    /** All Episodes' Refresh: just this podcast. */
+    fun refreshOne(url: String) {
+        ask.value = Ask.Refresh(1, url)
     }
 
     fun download(episode: Podcasts.EpisodeInfo) {
@@ -107,7 +122,7 @@ internal fun PodcastsTab(nav: NavHostController, shows: List<Album>, query: Stri
     val withEpisodes = remember(shows, feeds, episodeFeeds) { shows.mapNotNull { PodcastUi.feedFor(it, feeds, episodeFeeds) }.toSet() }
     val bare = remember(feeds, withEpisodes, query) { feeds.filter { it.url !in withEpisodes && matches(query, it.title, it.author) } }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = LocalMiniSpace.current)) {
-        item(key = "bar") { PodcastBar(feeds.size) }
+        item(key = "bar") { PodcastBar(nav, feeds.size) }
         items(list, key = { it.key }) { show ->
             ListRow(
                 title = show.name,
@@ -143,12 +158,15 @@ internal fun PodcastsTab(nav: NavHostController, shows: List<Album>, query: Stri
 
 /** Subscribe to Podcast… and Refresh Podcasts, with how many there are (or that they are updating). */
 @Composable
-private fun PodcastBar(count: Int) {
+private fun PodcastBar(nav: NavHostController, count: Int) {
     val busy by Podcasts.busy.collectAsState()
     Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 8.dp)) {
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Pill("Subscribe to Podcast…", enabled = !busy) { PodcastUi.ask.value = PodcastUi.Ask.Subscribe }
-            Pill("Refresh Podcasts", enabled = !busy && count > 0) { PodcastUi.refresh() }
+            // While podcasts are being checked or downloaded, Refresh becomes Cancel, in the same spot.
+            if (busy) Pill("Cancel", enabled = true) { Podcasts.cancel() }
+            else Pill("Refresh Podcasts", enabled = count > 0) { PodcastUi.refresh() }
+            Pill("Settings", enabled = true) { nav.go(Routes.SETTINGS_PODCASTS) }
         }
         Text(
             when {
@@ -161,18 +179,44 @@ private fun PodcastBar(count: Int) {
     }
 }
 
+/** A rounded button. `dimmed`: looks unavailable but can still be tapped (to say why). */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun Pill(label: String, enabled: Boolean, onClick: () -> Unit) {
+private fun Pill(label: String, enabled: Boolean, dimmed: Boolean = !enabled, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
     Text(
         label, color = Lux.text, fontSize = 14.sp, maxLines = 1,
         modifier = Modifier
-            .alpha(if (enabled) 1f else 0.45f)
+            .alpha(if (dimmed) 0.45f else 1f)
             .clip(RoundedCornerShape(18.dp))
             .background(Lux.raised)
-            .clickable(enabled = enabled, onClick = onClick)
+            .combinedClickable(enabled = enabled, onClick = onClick, onLongClick = onLongClick)
             .padding(horizontal = 14.dp, vertical = 8.dp),
     )
 }
+
+/** Whether the phone is on Wi-Fi (or a cable) now, following it as it changes. */
+@Composable
+private fun rememberOnWifi(): Boolean {
+    val context = LocalContext.current
+    var wifi by remember { mutableStateOf(Podcasts.onWifi(context)) }
+    DisposableEffect(Unit) {
+        val cm = context.getSystemService(ConnectivityManager::class.java)
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) { wifi = Podcasts.onWifi(context) }
+            override fun onLost(network: Network) { wifi = Podcasts.onWifi(context) }
+            override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) { wifi = Podcasts.onWifi(context) }
+        }
+        runCatching { cm?.registerDefaultNetworkCallback(callback) }
+        onDispose { runCatching { cm?.unregisterNetworkCallback(callback) } }
+    }
+    return wifi
+}
+
+private const val WIFI_ONLY = "Download All works on Wi-Fi only, since it can be many large files."
+
+/** About how many bytes an episode takes: its feed's size, else its length at 128 kbps; 0 if neither is known. */
+private fun estimate(e: Podcasts.EpisodeInfo): Long =
+    e.size?.takeIf { it >= 1024 } ?: e.duration?.let { it * 16 } ?: 0L
 
 // ---- All Episodes ------------------------------------------------------------------------------
 
@@ -195,7 +239,9 @@ fun PodcastScreen(nav: NavHostController, url: String) {
     val episodes by produceState(emptyList<Podcasts.EpisodeInfo>(), url, version) {
         value = withContext(Dispatchers.IO) { Podcasts.episodes(url) }
     }
-    val onPhone = remember(library) { library.allTracks.map { it.id.uppercase() }.toSet() }
+    val onPhone = remember(library) { library.allTracks.associateBy { it.id.uppercase() } }
+    val wifi = rememberOnWifi()
+    val missing = episodes.filter { e -> e.url.isNotBlank() && e.trackId?.uppercase()?.let { it in onPhone } != true }
     Column(Modifier.fillMaxSize()) {
         ScreenTitle(nav, "All Episodes")
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(bottom = LocalMiniSpace.current)) {
@@ -215,10 +261,19 @@ fun PodcastScreen(nav: NavHostController, url: String) {
                             PodcastUi.ask.value = PodcastUi.Ask.Description(feed.title, feed.description)
                         },
                     )
-                    OutlinedButton(
-                        onClick = { PodcastUi.ask.value = PodcastUi.Ask.Unsubscribe(feed) }, enabled = !busy,
-                        modifier = Modifier.padding(top = 10.dp),
-                    ) { Text("Unsubscribe", color = Lux.text) }
+                    Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        // Wi-Fi only: on mobile data it looks unavailable, and a tap or long-press says why.
+                        Pill(
+                            "Download All", enabled = !busy && missing.isNotEmpty(),
+                            dimmed = busy || missing.isEmpty() || !wifi,
+                            onLongClick = if (wifi) null else ({ PodcastUi.ask.value = PodcastUi.Ask.Description("Download All", WIFI_ONLY) }),
+                        ) {
+                            PodcastUi.ask.value = if (wifi) PodcastUi.Ask.DownloadAll(feed.title, missing)
+                            else PodcastUi.Ask.Description("Download All", WIFI_ONLY)
+                        }
+                        Pill("Refresh", enabled = !busy) { PodcastUi.refreshOne(feed.url) }
+                        Pill("Unsubscribe", enabled = !busy) { PodcastUi.ask.value = PodcastUi.Ask.Unsubscribe(feed) }
+                    }
                 }
                 HorizontalDivider(color = Lux.panel)
             }
@@ -229,17 +284,23 @@ fun PodcastScreen(nav: NavHostController, url: String) {
                 )
             }
             items(episodes, key = { it.guid }) { e ->
-                val here = e.trackId?.uppercase()?.let { it in onPhone } == true
-                EpisodeRow(e, here, busy) { PodcastUi.download(e) }
+                val track = e.trackId?.uppercase()?.let { onPhone[it] }
+                // Played and where you stopped: the phone's own for an episode on it, else LuxTunes'.
+                val plays = maxOf(e.plays, track?.playCount ?: 0)
+                val place = if (track != null) app.repository.resumePosition(track).takeIf { it > 0 } else e.position
+                val length = e.duration ?: track?.totalTime?.takeIf { it > 0 }
+                val percent = if (place != null && length != null && length > 0) (place * 100 / length).toInt().takeIf { it in 1..99 } else null
+                EpisodeRow(e, track != null, busy, played = plays >= 1, percent = percent) { PodcastUi.download(e) }
             }
         }
     }
 }
 
 @Composable
-private fun EpisodeRow(e: Podcasts.EpisodeInfo, onPhone: Boolean, busy: Boolean, download: () -> Unit) {
+private fun EpisodeRow(e: Podcasts.EpisodeInfo, onPhone: Boolean, busy: Boolean, played: Boolean, percent: Int?, download: () -> Unit) {
     Row(
         Modifier.fillMaxWidth()
+            .alpha(if (played) 0.5f else 1f)          // played: greyed, as on the computer
             .clickable { PodcastUi.ask.value = PodcastUi.Ask.Description(e.title, e.description.ifBlank { "No description." }) }
             .padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -249,6 +310,7 @@ private fun EpisodeRow(e: Podcasts.EpisodeInfo, onPhone: Boolean, busy: Boolean,
             val detail = listOfNotNull(
                 e.published?.let { dateOf(it) },
                 e.duration?.let { lengthOf(it) },
+                percent?.let { "$it%" },
                 e.size?.let { sizeOf(it) },
             ).joinToString(" · ")
             if (detail.isNotEmpty()) Text(detail, color = Lux.dim, fontSize = 13.sp, maxLines = 1)
@@ -325,18 +387,28 @@ fun PodcastDialogs() {
                 dismissButton = { TextButton(onClick = close) { Text("Cancel") } },
             )
         }
-        is PodcastUi.Ask.Refresh -> AlertDialog(
-            onDismissRequest = close,
-            title = { Text("Refresh Podcasts?") },
-            text = {
-                Text(
-                    "Check ${plural(a.count, "podcast")} for new episodes, and download them? " +
-                        "This connects to the podcasts' websites." + mobileNote
-                )
-            },
-            confirmButton = { TextButton(onClick = { ask = null; Podcasts.refreshAll() }) { Text("Refresh") } },
-            dismissButton = { TextButton(onClick = close) { Text("Cancel") } },
-        )
+        is PodcastUi.Ask.Refresh -> {
+            val one = a.url?.let { u -> Podcasts.feeds.value.firstOrNull { it.url == u } }
+            AlertDialog(
+                onDismissRequest = close,
+                title = { Text(if (one != null) "Refresh Podcast?" else "Refresh Podcasts?") },
+                text = {
+                    Text(
+                        (if (one != null) "Check \u201c${one.title}\u201d for new episodes, and download them? " +
+                            "This connects to the podcast's website."
+                        else "Check ${plural(a.count, "podcast")} for new episodes, and download them? " +
+                            "This connects to the podcasts' websites.") + mobileNote
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        ask = null
+                        if (one != null) Podcasts.refreshOne(one.url) else Podcasts.refreshAll()
+                    }) { Text("Refresh") }
+                },
+                dismissButton = { TextButton(onClick = close) { Text("Cancel") } },
+            )
+        }
         is PodcastUi.Ask.Download -> AlertDialog(
             onDismissRequest = close,
             title = { Text("Download Episode?") },
@@ -349,6 +421,31 @@ fun PodcastDialogs() {
             confirmButton = { TextButton(onClick = { ask = null; Podcasts.download(a.episode) }) { Text("Download") } },
             dismissButton = { TextButton(onClick = close) { Text("Cancel") } },
         )
+        is PodcastUi.Ask.DownloadAll -> {
+            val bytes = a.episodes.sumOf { estimate(it) }
+            val n = a.episodes.size
+            AlertDialog(
+                onDismissRequest = close,
+                title = { Text("Download All?") },
+                text = {
+                    Text(
+                        "Download ${plural(n, "episode")} of \u201c${a.podcast}\u201d? " +
+                            (if (bytes > 0) (if (n == 1) "It takes" else "They take") + " about ${sizeOf(bytes)} of space on this phone."
+                            else "The podcast does not say how large they are.") +
+                            " This connects to the podcast's website."
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        ask = null
+                        // Still on Wi-Fi? (It may have changed while the question was open.)
+                        if (Podcasts.onWifi(context)) Podcasts.downloadMany(a.episodes)
+                        else ask = PodcastUi.Ask.Description("Download All", WIFI_ONLY)
+                    }) { Text("Download") }
+                },
+                dismissButton = { TextButton(onClick = close) { Text("Cancel") } },
+            )
+        }
         is PodcastUi.Ask.Unsubscribe -> AlertDialog(
             onDismissRequest = close,
             title = { Text("Unsubscribe?") },
@@ -373,5 +470,74 @@ fun PodcastDialogs() {
             text = { Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) { Text(r.text) } },
             confirmButton = { TextButton(onClick = { Podcasts.reportShown() }) { Text("OK") } },
         )
+    }
+}
+
+// ---- Podcast Settings ----------------------------------------------------------------------
+
+/**
+ * Settings → Library & Sync → Podcasts (and Settings on the Podcasts tab): remove unplayed
+ * or played episodes after some days. Both off at first; 30 and 7 days are offered. The same
+ * as LuxTunes' Podcast Settings, which come with each sync (and go back when changed here).
+ */
+@Composable
+fun PodcastSettingsScreen(nav: NavHostController) {
+    val repo = app().repository
+    val s by repo.podcastSettings.collectAsState()
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        ScreenTitle(nav, "Podcast Settings")
+        DaysSetting("Remove unplayed episodes", s.unplayedDays, 30) { repo.setPodcastSettings(it, s.playedDays) }
+        HorizontalDivider(color = Lux.panel)
+        DaysSetting("Remove played episodes", s.playedDays, 7) { repo.setPodcastSettings(s.unplayedDays, it) }
+        HorizontalDivider(color = Lux.panel)
+        Text(
+            "Unplayed episodes count from when they were downloaded, played ones (played to the end) from " +
+                "when they were last played. An episode you are partway through stays. Removed episodes are " +
+                "still listed in the podcast's episodes, where you can download them again.",
+            color = Lux.dim, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+        )
+        if (!s.computerKeeps) Text(
+            "Update LuxTunes on your computer to keep these settings the same there.",
+            color = Lux.dim, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 20.dp),
+        )
+        Spacer(Modifier.height(24.dp))
+    }
+}
+
+/**
+ * A switch, and the days (1 to 3650) while it is on. A typed number is kept when the keyboard's
+ * Done is tapped or the box is left (not on each digit: typing 30 must not remove at 3).
+ */
+@Composable
+private fun DaysSetting(title: String, days: Int?, offered: Int, change: (Int?) -> Unit) {
+    var text by remember(days) { mutableStateOf((days ?: offered).toString()) }
+    val keep: () -> Unit = {
+        val n = text.toIntOrNull()?.coerceIn(1, 3650)
+        if (days != null && n != null && n != days) {
+            change(n)
+        } else {
+            text = (days ?: offered).toString()
+        }
+    }
+    // Leaving the screen with a number typed keeps it too.
+    val latest = androidx.compose.runtime.rememberUpdatedState(keep)
+    DisposableEffect(Unit) { onDispose { latest.value() } }
+    ToggleRow(title, if (days != null) "After ${plural(days, "day")}" else "Off", days != null) { on ->
+        change(if (on) (text.toIntOrNull()?.coerceIn(1, 3650) ?: offered) else null)
+    }
+    if (days != null) Row(
+        Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        OutlinedTextField(
+            value = text,
+            onValueChange = { v -> text = v.filter { it.isDigit() }.take(4) },
+            singleLine = true,
+            label = { Text("Days") },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { keep() }),
+            modifier = Modifier.width(120.dp).onFocusChanged { if (!it.isFocused) keep() },
+        )
+        Text("days (1 to 3650)", color = Lux.dim, fontSize = 14.sp, modifier = Modifier.padding(start = 12.dp))
     }
 }

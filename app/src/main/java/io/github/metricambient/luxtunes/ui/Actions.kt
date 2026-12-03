@@ -113,8 +113,13 @@ fun playlistMenu(p: Playlist, nav: NavHostController): Menu {
     val smart: Menu = if (p.isSmart && p.smart != null) {
         listOf("Edit Smart Playlist…" to { nav.go(Routes.smartEdit(p.id)) })
     } else emptyList()
+    // Move to Folder…, when LuxTunes sends folders (0.9.9).
+    val move: Menu = if (library.playlistFolders) {
+        listOf("Move to Folder…" to { chooseFolder(library, p.folderId) { app.repository.movePlaylist(p.id, it) } })
+    } else emptyList()
     return base + smart + listOf(
         "Rename…" to { Dialogs.show(DialogRequest.RenamePlaylist(p.id, p.name)) },
+    ) + move + listOf(
         "Delete Playlist" to { Dialogs.show(DialogRequest.DeletePlaylist(p.id, p.name)) },
     )
 }

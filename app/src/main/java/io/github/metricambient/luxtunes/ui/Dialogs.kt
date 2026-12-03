@@ -45,7 +45,10 @@ import androidx.compose.ui.platform.LocalContext
 sealed interface DialogRequest {
     data class AddToPlaylist(val ids: List<String>) : DialogRequest
     data class Duplicates(val playlistId: String, val name: String, val ids: List<String>, val count: Int) : DialogRequest
-    data class NewPlaylist(val ids: List<String>) : DialogRequest
+    data class NewPlaylist(val ids: List<String>, val folder: String? = null) : DialogRequest
+    data class NewFolder(val parent: String?) : DialogRequest
+    data class RenameFolder(val id: String, val name: String) : DialogRequest
+    data class DeleteFolder(val id: String, val name: String) : DialogRequest
     data class RenamePlaylist(val id: String, val name: String) : DialogRequest
     data class RenameLibrary(val name: String) : DialogRequest
     data class DeletePlaylist(val id: String, val name: String) : DialogRequest
@@ -77,7 +80,7 @@ fun DialogHost() {
         is DialogRequest.AddToPlaylist -> AddToPlaylistDialog(r.ids)
         is DialogRequest.Duplicates -> DuplicatesDialog(r)
         is DialogRequest.NewPlaylist -> NameDialog("New Playlist", "", "Create") { name ->
-            app.repository.createPlaylist(name, r.ids)
+            app.repository.createPlaylist(name, r.ids, r.folder)
             if (r.ids.isNotEmpty()) Notice.show("${plural(r.ids.size, "song")} added to ${name.trim()}")
         }
         is DialogRequest.RenamePlaylist -> NameDialog("Rename Playlist", r.name, "Rename") { name ->
@@ -87,6 +90,19 @@ fun DialogHost() {
             app.repository.renameLibrary(name)
         }
         is DialogRequest.DeletePlaylist -> DeletePlaylistDialog(r)
+        is DialogRequest.NewFolder -> NameDialog("New Folder", "", "Create") { name ->
+            app.repository.createFolder(name, r.parent)
+        }
+        is DialogRequest.RenameFolder -> NameDialog("Rename Folder", r.name, "Rename") { name ->
+            app.repository.renameFolder(r.id, name)
+        }
+        is DialogRequest.DeleteFolder -> AlertDialog(
+            onDismissRequest = { Dialogs.close() },
+            title = { Text("Delete Folder?") },
+            text = { Text("Delete the folder \u201c${r.name}\u201d? The playlists in it are kept.") },
+            confirmButton = { TextButton(onClick = { app.repository.deleteFolder(r.id); Dialogs.close() }) { Text("Delete") } },
+            dismissButton = { TextButton(onClick = { Dialogs.close() }) { Text("Cancel") } },
+        )
         is DialogRequest.Info -> InfoDialog(r.ids)
         is DialogRequest.EditTags -> EditTagsDialog(r.ids)
         is DialogRequest.Delete -> DeleteDialog(r.ids)
@@ -300,7 +316,7 @@ private fun DeleteDialog(ids: List<String>) {
         text = {
             Text(
                 "The ${if (count == 1) "file is" else "files are"} deleted from the phone now.\n\n" +
-                    "LuxTunes decides what's on the phone: if ${if (count == 1) "this song is" else "these songs are"} " +
+                    "LuxTunes decides what is on the phone: if ${if (count == 1) "this song is" else "these songs are"} " +
                     "still chosen in LuxTunes' sync settings, the next sync copies ${if (count == 1) "it" else "them"} back. " +
                     "Nothing is deleted on the computer, and plays and ratings not yet sent are kept."
             )

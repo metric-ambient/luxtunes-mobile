@@ -14,6 +14,9 @@ import androidx.compose.foundation.combinedClickable
 import androidx.activity.compose.BackHandler
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.CreateNewFolder
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.foundation.lazy.LazyListScope
+import io.github.metricambient.luxtunes.data.PlaylistFolder
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.SystemUpdate
@@ -569,7 +572,6 @@ private fun SongsTab(
 private fun PlaylistsTab(nav: NavHostController, library: LibraryState, settings: AppSettings, query: String) {
     val app = app()
     val playerState by app.player.state.collectAsState()
-    val lists = library.playlists.filter { matches(query, it.name) }
     val icons = settings.playlistIcons
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = LocalMiniSpace.current)) {
         item {
@@ -590,29 +592,131 @@ private fun PlaylistsTab(nav: NavHostController, library: LibraryState, settings
                 leading = optional(icons) { PlaylistIcon(LuxIcons.RadioMix, Lux.text) },
             )
         }
-        // Smart playlists, then the others (or the other way round: Settings → Tabs & Browsing),
-        // each group under its own Create button.
-        val groups = if (settings.smartAtEnd) listOf(false, true) else listOf(true, false)
-        for (smart in groups) {
-            item(key = if (smart) "create-smart" else "create") {
-                if (smart) {
-                    ListRow(
-                        title = "Create Smart Playlist",
-                        subtitle = null,
-                        onClick = { nav.go(Routes.SMART_NEW) },
-                        leading = optional(icons) { PlaylistIcon(Icons.Filled.Bolt, Lux.accent) },
-                    )
-                } else {
-                    ListRow(
-                        title = "Create Playlist",
-                        subtitle = null,
-                        onClick = { Dialogs.show(DialogRequest.NewPlaylist(emptyList())) },
-                        leading = optional(icons) { PlaylistIcon(Icons.Filled.Add, Lux.accent) },
-                    )
+        playlistItems(nav, library, settings, query, folder = null)
+    }
+}
+
+/**
+ * A level of the playlists: the top (the Playlists tab) or inside a folder. Folders first
+ * (with New Folder, when LuxTunes sends folders), then smart playlists and the others, or the
+ * other way round (Settings → Tabs & Browsing), each group under its own Create button.
+ * Something made here goes in this folder. While searching, every match shows, in any folder.
+ */
+internal fun LazyListScope.playlistItems(
+    nav: NavHostController, library: LibraryState, settings: AppSettings, query: String, folder: String?,
+) {
+    val searching = query.isNotBlank()
+    val icons = settings.playlistIcons
+    val lists = library.playlists.filter { matches(query, it.name) && (searching || it.folderId == folder) }
+    if (library.playlistFolders) {
+        if (!searching) item(key = "new-folder") {
+            ListRow(
+                title = "New Folder",
+                subtitle = null,
+                onClick = { Dialogs.show(DialogRequest.NewFolder(folder)) },
+                leading = optional(icons) { PlaylistIcon(Icons.Filled.CreateNewFolder, Lux.accent) },
+            )
+        }
+        val folders = library.folders.filter { matches(query, it.name) && (searching || it.parentId == folder) }
+        items(folders, key = { "folder:" + it.id }) { f -> FolderRow(f, nav, library, settings) }
+    }
+    val groups = if (settings.smartAtEnd) listOf(false, true) else listOf(true, false)
+    for (smart in groups) {
+        if (!searching) item(key = if (smart) "create-smart" else "create") {
+            if (smart) {
+                ListRow(
+                    title = "Create Smart Playlist",
+                    subtitle = null,
+                    onClick = { nav.go(if (folder == null) Routes.SMART_NEW else Routes.smartNewIn(folder)) },
+                    leading = optional(icons) { PlaylistIcon(Icons.Filled.Bolt, Lux.accent) },
+                )
+            } else {
+                ListRow(
+                    title = "Create Playlist",
+                    subtitle = null,
+                    onClick = { Dialogs.show(DialogRequest.NewPlaylist(emptyList(), folder)) },
+                    leading = optional(icons) { PlaylistIcon(Icons.Filled.Add, Lux.accent) },
+                )
+            }
+        }
+        items(lists.filter { it.isSmart == smart }, key = { it.id }) { p -> PlaylistRow(p, nav, library, settings) }
+    }
+}
+
+/** A playlist folder: tap to open it. */
+@Composable
+private fun FolderRow(f: PlaylistFolder, nav: NavHostController, library: LibraryState, settings: AppSettings) {
+    val inside = library.playlists.count { it.folderId == f.id } + library.folders.count { it.parentId == f.id }
+    ListRow(
+        title = f.name,
+        subtitle = "Folder · " + plural(inside, "item") + if (f.changed) " · not synced yet" else "",
+        onClick = { nav.go(Routes.playlistFolder(f.id)) },
+        leading = optional(settings.playlistIcons) { PlaylistIcon(Icons.Filled.Folder, Lux.text) },
+        menu = folderMenu(f, library),
+    )
+}
+
+/** A folder's ⋮ menu: Rename…, Move to Folder…, and Delete Folder. */
+@Composable
+internal fun folderMenu(f: PlaylistFolder, library: LibraryState): Menu {
+    val repo = app().repository
+    return listOf(
+        "Rename…" to { Dialogs.show(DialogRequest.RenameFolder(f.id, f.name)) },
+        "Move to Folder…" to { chooseFolder(library, f.parentId, exclude = repo.folderAndInside(f.id)) { repo.moveFolder(f.id, it) } },
+        "Delete Folder" to { Dialogs.show(DialogRequest.DeleteFolder(f.id, f.name)) },
+    )
+}
+
+/**
+ * Move to Folder…: Top Level and every folder (as "Road / Moods" when inside another), less
+ * `exclude` (a folder cannot go into itself or a folder inside it). `pick` gets null for Top Level.
+ */
+internal fun chooseFolder(library: LibraryState, current: String?, exclude: Set<String> = emptySet(), pick: (String?) -> Unit) {
+    val byId = library.folders.associateBy { it.id }
+    fun path(f: PlaylistFolder): String {
+        val names = ArrayList<String>()
+        var at: PlaylistFolder? = f
+        val seen = HashSet<String>()
+        while (at != null && seen.add(at.id)) { names += at.name; at = at.parentId?.let { byId[it] } }
+        return names.reversed().joinToString(" / ")
+    }
+    val choices = library.folders.filter { it.id !in exclude }.map { it.id to path(it) }.sortedBy { it.second.lowercase() }
+    val options = listOf<Pair<String?, String>>(null to "Top Level") + choices
+    Dialogs.show(DialogRequest.Choose("Move to Folder", options.map { it.second }, options.indexOfFirst { it.first == current }) { i ->
+        pick(options[i].first)
+    })
+}
+
+/** A playlist folder's screen: what is in it, the same way as the Playlists tab. */
+@Composable
+fun PlaylistFolderScreen(nav: NavHostController, id: String) {
+    val app = app()
+    val library by app.repository.state.collectAsState()
+    val settings by app.prefs.settings.collectAsState()
+    val f = library.folders.firstOrNull { it.id == id }
+    if (f == null) {
+        Column(Modifier.fillMaxSize()) {
+            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Text("This folder is not on the phone any more.", color = Lux.dim)
+            }
+            PageBottomBar(nav, emptyList())
+        }
+        return
+    }
+    Column(Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(bottom = LocalMiniSpace.current)) {
+            item(key = "title") {
+                Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Filled.Folder, null, tint = Lux.icon, modifier = Modifier.size(40.dp))
+                    Column(Modifier.padding(start = 14.dp)) {
+                        ScrollingText(f.name, Lux.text, 24.sp, fontWeight = FontWeight.Bold)
+                        Text(if (f.changed) "Folder · changes go to LuxTunes at the next sync" else "Folder", color = Lux.dim, fontSize = 13.sp)
+                    }
                 }
             }
-            items(lists.filter { it.isSmart == smart }, key = { it.id }) { p -> PlaylistRow(p, nav, library, settings) }
+            playlistItems(nav, library, settings, "", folder = f.id)
         }
+        PageBottomBar(nav, folderMenu(f, library), f.name)
     }
 }
 

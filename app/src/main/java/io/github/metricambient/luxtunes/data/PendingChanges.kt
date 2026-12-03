@@ -74,14 +74,19 @@ object ChangesJson {
         editedTracks: List<String>? = null,
         libraryName: String? = null,
         podcastSubscriptions: List<String>? = null,
+        positions: Map<String, Long> = emptyMap(),
+        podcastSettings: String? = null,
+        folders: List<String>? = null,
     ): String {
         val sb = StringBuilder()
         sb.append("{\"version\": ").append(if (playlists != null) VERSION_2 else VERSION)
         if (!libraryId.isNullOrEmpty()) sb.append(", \"library_id\": \"").append(clean(libraryId)).append('"')
         sb.append(", \"tracks\": [")
         var first = true
-        for (e in entries.sortedBy { it.id }) {
-            if (e.isEmpty) continue
+        // Each song with plays, skips, or a rating, and (LuxTunes 0.9.9) where you stopped.
+        val byId = entries.filter { !it.isEmpty }.associateBy { it.id }
+        for (id in (byId.keys + positions.keys).sorted()) {
+            val e = byId[id] ?: PendingEntry(id)
             sb.append(if (first) "\n  " else ",\n  ")
             first = false
             sb.append("{\"id\": \"").append(clean(e.id)).append('"')
@@ -94,10 +99,17 @@ object ChangesJson {
                 if (e.lastSkipped > 0) sb.append(", \"last_skipped\": \"").append(isoTime(e.lastSkipped)).append('"')
             }
             if (e.rating != null) sb.append(", \"rating\": ").append(e.rating)
+            positions[id]?.let { sb.append(", \"position\": ").append(maxOf(0L, it)) }
             sb.append('}')
         }
         sb.append(if (first) "]" else "\n]")
         if (playlists != null) {
+            // Folders first: LuxTunes applies them before playlists (LuxTunes 0.9.9).
+            if (!folders.isNullOrEmpty()) {
+                sb.append(", \"folders\": [")
+                sb.append(folders.joinToString(",") { "\n  $it" })
+                sb.append("\n]")
+            }
             sb.append(", \"playlists\": [")
             sb.append(playlists.joinToString(",") { "\n  $it" })
             sb.append(if (playlists.isEmpty()) "]" else "\n]")
@@ -113,6 +125,7 @@ object ChangesJson {
                 sb.append("\n]")
             }
             if (!libraryName.isNullOrBlank()) sb.append(", \"library_name\": ").append(quote(libraryName.trim()))
+            if (podcastSettings != null) sb.append(", \"podcast_settings\": ").append(podcastSettings)
             if (!podcastSubscriptions.isNullOrEmpty()) {
                 sb.append(", \"podcast_subscriptions\": [")
                 sb.append(podcastSubscriptions.joinToString(",") { "\n  $it" })
@@ -143,6 +156,10 @@ object ChangesJson {
         return o.toString()
     }
 
+    /** Podcast Settings changed on the phone: {"remove_unplayed_days": 30, "remove_played_days": null} (null: off). */
+    fun podcastSettingsEntry(unplayedDays: Int?, playedDays: Int?): String =
+        "{\"remove_unplayed_days\": ${unplayedDays ?: "null"}, \"remove_played_days\": ${playedDays ?: "null"}}"
+
     /** A subscription changed on the phone: {"url": …, "action": "subscribe", "title": …} or "unsubscribe". */
     fun subscriptionEntry(url: String, action: String, title: String?): String {
         val o = org.json.JSONObject().put("url", url).put("action", action)
@@ -150,13 +167,25 @@ object ChangesJson {
         return o.toString()
     }
 
-    /** One playlist change for format v2, as a JSON object. */
-    fun playlistEntry(e: PlaylistEdit): String {
+    /** A folder change: {"id", "action": "create"/"update", "name", "parent": id or null} or {"id", "action": "delete"}. */
+    fun folderEntry(e: FolderEdit): String {
+        val sb = StringBuilder()
+        sb.append("{\"id\": \"").append(clean(e.id)).append("\", \"action\": \"").append(e.action).append('"')
+        if (e.action != "delete") {
+            sb.append(", \"name\": ").append(quote(e.name))
+            sb.append(", \"parent\": ").append(e.parent?.let { "\"" + clean(it) + "\"" } ?: "null")
+        }
+        return sb.append('}').toString()
+    }
+
+    /** One playlist change for format v2, as a JSON object. `folders`: say which folder it is in (when it moved). */
+    fun playlistEntry(e: PlaylistEdit, folders: Boolean = false): String {
         val sb = StringBuilder()
         sb.append("{\"id\": \"").append(clean(e.id)).append("\", \"action\": \"").append(e.action).append('"')
         if (e.action != "delete") {
             sb.append(", \"name\": ").append(quote(e.name))
             sb.append(", \"is_smart\": ").append(if (e.isSmart) 1 else 0)
+            if (folders && e.moved) sb.append(", \"folder\": ").append(e.folder?.let { "\"" + clean(it) + "\"" } ?: "null")
             if (e.isSmart) {
                 val b64 = java.util.Base64.getEncoder()
                 sb.append(", \"smart_info\": \"").append(b64.encodeToString(e.smartInfo ?: ByteArray(0))).append('"')

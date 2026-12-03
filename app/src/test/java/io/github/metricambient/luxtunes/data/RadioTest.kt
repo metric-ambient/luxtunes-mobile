@@ -150,4 +150,18 @@ class RadioTest {
         val sync = source("Repository.kt") + source("PendingChanges.kt")
         assertFalse(Regex("radio", RegexOption.IGNORE_CASE).containsMatchIn(sync))
     }
+
+    @Test
+    fun aSongWithNoGenreBorrowsItsArtistsForTheMix() {
+        val untagged = song("Band 0", "")
+        val nobody = song("Nobody", "")
+        val list = RadioMix.borrowedGenres(listOf(heavy[0], heavy[1], untagged, nobody))
+        assertEquals(heavy[0].genre, list[2].genre)
+        assertEquals("", list[3].genre)          // no other songs by that artist have one
+        assertEquals("", untagged.genre)         // nothing is changed on the song itself
+        // A radio started from it still finds related songs.
+        val radio = RadioMix.start(RadioMix.Input(library + untagged, emptyList(), emptyMap(), cat), "song", untagged, false, Random(3))
+        assertTrue(radio.genres.isNotEmpty())
+        assertTrue(radio.trackIds.size > 10)
+    }
 }

@@ -23,7 +23,7 @@ next sync.
 - Plays what LuxTunes put in the `LuxTunes` folder on the phone (internal storage or SD
   card), with LuxTunes' own song details, ratings, play counts, lyrics, and playlists.
 - Browse by artist, album, song, and playlist, with the tabs along the bottom (drag to
-  reorder), a floating player with Play and a Shuffle switch for the screen you're on (remembered per screen), a full
+  reorder), a floating player with Play and a Shuffle switch for the screen you are on (remembered per screen), a full
   library search, an album grid with quick filters, long-press to tick several, a
   fast-scroll handle with letters, and sorting (also in reverse).
 - Now Playing with album art, star ratings, and lyrics; timed lyrics (LuxTunes 0.8.5+)
@@ -37,6 +37,8 @@ next sync.
 - Playlists and smart playlists made or changed on the phone go back to LuxTunes at the
   next sync (LuxTunes 0.6.0 or newer). Smart playlists use LuxTunes' own rules and stay
   up to date on the phone.
+- Playlist folders from LuxTunes (0.9.9 or newer): open a folder to see what is in it, make
+  folders, move playlists and folders, rename, and delete (the playlists inside are kept).
 - Featured artists shown with each song ("Song (ft. Ann, Bo)"), found by search, and
   listed under Featured On on their artist page. Compilations are listed under the
   compilation (or Various Artists), as in LuxTunes.
@@ -62,22 +64,25 @@ next sync.
 - Dark, Material, and Light themes with your own colors, or an accent color taken from the
   album art.
 - Tabs for artists, album artists, genres, composers, podcasts, audiobooks, movies, and TV
-  shows (choose them in Settings → Tabs & Browsing, drag to reorder), Edit mode to tick several, Get Info with
-  editing of song details (sent to LuxTunes at the next sync), and deleting songs from the
-  phone (LuxTunes puts them back at the next sync if they're still chosen there).
+  shows (choose them in Settings → Tabs & Browsing). Get Info edits song details (sent to
+  LuxTunes at the next sync). Deleting songs from the phone is only until the next sync, if
+  they are still chosen in LuxTunes.
 - Wi-Fi Sync (Android 10 or newer): pair the phone with LuxTunes once over the USB cable,
   then sync on the same network without it. Sync Now chooses what to sync on the phone, with
   LuxTunes' own choices and space estimate, its questions, progress, and Cancel; Connect Only
   lets LuxTunes run the sync. It keeps going with the screen off (with a notification).
-- Podcasts: Subscribe to Podcast (paste a feed address) and Refresh Podcasts on the Podcasts
-  tab, and All Episodes in each podcast to download older ones or unsubscribe. Only when you
-  tap, over https:// only; subscriptions and downloaded episodes go to LuxTunes at the next sync.
+- Podcasts: Subscribe to Podcast (paste a feed address), Refresh Podcasts, and Settings on the
+  Podcasts tab. Each podcast's All Episodes lists every episode, to download one or all (Wi-Fi
+  only), refresh just that podcast, or unsubscribe. Podcast Settings can remove old episodes
+  (the same settings as in LuxTunes). Always a tap and a question first, over https:// only.
+  Subscriptions and episodes go to LuxTunes at the next sync.
 - Add Folder to Library moves (or copies) songs already on the phone into the library;
   they go to LuxTunes at the next sync (LuxTunes 0.8.2 or newer).
-- Picks up where you left off: the play queue, the song, and the position.
-- Goes online only when you ask it to (Check for Updates, or podcasts), and says so first. Sync over
-  Wi-Fi stays on your local network.
-  No Google services, so it also runs on de-Googled phones.
+- Picks up where you left off: the play queue, the song, and the position. Podcasts and
+  audiobooks each start where you stopped, and that goes back to LuxTunes too (0.9.9 or newer).
+- Goes online only when you tap Check for Updates or a podcast button, and asks first every
+  time. Sync over Wi-Fi stays on your own network. No Google services, so it also runs on
+  de-Googled phones.
 
 Needs Android 8 or newer.
 
@@ -85,9 +90,11 @@ Needs Android 8 or newer.
 
 LuxTunes Mobile collects nothing about you: no accounts, ads, analytics, or tracking.
 Your music, ratings, plays, and playlists stay on the phone and go only to your own
-computer, over USB or your own Wi-Fi network, when you sync. The app goes online only when
-you choose Check for Updates (it asks first); GitHub then sees your internet address, as any
-website would.
+computer, over USB or your own Wi-Fi network, when you sync.
+
+The app goes online only when you tap Check for Updates, or Subscribe, Refresh, or Download
+for podcasts, and it asks first every time. Nothing goes online by itself. GitHub (for
+updates) and each podcast's website then see your internet address, as any website would.
 
 Wi-Fi sync pairs the phone with your computer over the USB cable: each keeps the other's
 certificate, and the phone's key stays in Android's protected key storage. The phone only

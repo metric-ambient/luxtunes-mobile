@@ -137,7 +137,7 @@ object Updater {
     suspend fun download(context: Context, release: Release, progress: (Float) -> Unit): File =
         withContext(Dispatchers.IO) {
             if (!Regex("^[0-9a-f]{64}$").matches(release.sha256))
-                throw IOException("GitHub didn't give a checksum for this download")
+                throw IOException("GitHub did not give a checksum for this download")
             val folder = File(context.cacheDir, "updates").apply { mkdirs() }
             folder.listFiles()?.forEach { it.delete() }
             val target = File(folder, "LuxTunes-Mobile-update.apk")
@@ -163,13 +163,13 @@ object Updater {
             val actual = digest.digest().joinToString("") { "%02x".format(it) }
             if (!MessageDigest.isEqual(actual.toByteArray(), release.sha256.toByteArray())) {
                 target.delete()
-                throw IOException("the download doesn't match GitHub's checksum")
+                throw IOException("the download does not match GitHub's checksum")
             }
             // Make sure it's really this app before handing it to Android.
             val info = context.packageManager.getPackageArchiveInfo(target.path, 0)
             if (info?.packageName != context.packageName) {
                 target.delete()
-                throw IOException("the download isn't a LuxTunes APK")
+                throw IOException("the download is not a LuxTunes APK")
             }
             target
         }

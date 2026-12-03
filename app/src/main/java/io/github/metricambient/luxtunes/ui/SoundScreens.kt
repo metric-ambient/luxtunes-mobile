@@ -166,7 +166,7 @@ private fun SpeedDialog(title: String, speed: Float, pitchFix: Boolean, onDismis
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(checked = fix, onCheckedChange = { fix = it }, colors = CheckboxDefaults.colors(checkedColor = Lux.accent))
-                    Text("Correct pitch (voices don't go higher or lower)", color = Lux.text, fontSize = 15.sp)
+                    Text("Correct pitch (voices do not go higher or lower)", color = Lux.text, fontSize = 15.sp)
                 }
             }
         },
@@ -238,7 +238,7 @@ fun EqualizerScreen(nav: NavHostController) {
                 Column {
                     OutlinedTextField(value = name, onValueChange = { name = it.take(80) }, singleLine = true, label = { Text("Name") })
                     when {
-                        name.isNotBlank() && clean == null -> Text("“Manual” and “None” can't be used.", color = Lux.dim, fontSize = 13.sp)
+                        name.isNotBlank() && clean == null -> Text("“Manual” and “None” cannot be used.", color = Lux.dim, fontSize = 13.sp)
                         clean != null && eq.find(clean) != null -> Text("This replaces the preset “${eq.find(clean)?.name}”.", color = Lux.dim, fontSize = 13.sp)
                     }
                 }

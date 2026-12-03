@@ -180,6 +180,7 @@ data class Playlist(
     val smartInfo: ByteArray? = null,      // smart playlists: LuxTunes' two rule blocks
     val smartCriteria: ByteArray? = null,
     val changed: Boolean = false,          // changed on the phone, not yet taken by LuxTunes
+    val folderId: String? = null,          // the playlist folder it is in (null: the top level)
 ) {
     /** The rules, if the app can read them. */
     val smart: Smart.Playlist? by lazy {

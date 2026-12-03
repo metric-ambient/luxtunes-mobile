@@ -405,7 +405,7 @@ fun PageBottomBar(
             }
             SleepTimerBadge(alwaysShow = true)
             IconButton(onClick = { eqPopup = true }) {
-                Icon(Icons.Filled.Equalizer, "Equalizer", tint = if (eq.on) Lux.accent else Lux.icon)
+                Icon(Icons.Filled.Equalizer, if (eq.on) "Equalizer (on)" else "Equalizer", tint = if (eq.on) Lux.accent else Lux.icon)
             }
             IconButton(onClick = { if (ids.isNotEmpty()) Dialogs.show(DialogRequest.AddToPlaylist(ids)) }) {
                 Icon(Icons.AutoMirrored.Filled.PlaylistAdd, "Add to Playlist", tint = Lux.icon)

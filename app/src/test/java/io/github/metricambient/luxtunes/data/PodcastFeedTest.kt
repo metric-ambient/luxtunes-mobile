@@ -160,4 +160,28 @@ class PodcastFeedTest {
         // Nothing to send: no list at all.
         assertFalse(ChangesJson.build(emptyList(), null, emptyList()).contains("podcast_subscriptions"))
     }
+
+    @Test
+    fun placesAndPodcastSettingsGoToLuxTunes() {
+        val played = PendingEntry("00000000000000AA").played(1_700_000_000_000)
+        val text = ChangesJson.build(
+            listOf(played), "ABCDEF0123456789", emptyList(),
+            positions = mapOf("00000000000000AA" to 0L, "00000000000000BB" to 240_000L),
+            podcastSettings = ChangesJson.podcastSettingsEntry(30, null),
+        )
+        val json = JSONObject(text)
+        val tracks = json.getJSONArray("tracks")
+        assertEquals(2, tracks.length())
+        assertEquals(1, tracks.getJSONObject(0).getInt("plays"))
+        assertEquals(0L, tracks.getJSONObject(0).getLong("position"))
+        assertEquals("00000000000000BB", tracks.getJSONObject(1).getString("id"))
+        assertEquals(240_000L, tracks.getJSONObject(1).getLong("position"))
+        assertFalse(tracks.getJSONObject(1).has("plays"))
+        val settings = json.getJSONObject("podcast_settings")
+        assertEquals(30, settings.getInt("remove_unplayed_days"))
+        assertTrue(settings.isNull("remove_played_days"))
+        // A place LuxTunes left in the file has not arrived yet.
+        val left = Remainder.parse("""{"tracks": [{"id": "00000000000000bb", "position": 240000}]}""")!!
+        assertTrue("00000000000000BB" in left.positions)
+    }
 }

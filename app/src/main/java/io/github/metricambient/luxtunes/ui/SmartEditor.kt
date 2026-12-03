@@ -52,7 +52,7 @@ import java.time.ZoneOffset
  * rules only LuxTunes knows are kept as they are (shown, removable, not editable here).
  */
 @Composable
-fun SmartEditorScreen(nav: NavHostController, playlistId: String?) {
+fun SmartEditorScreen(nav: NavHostController, playlistId: String?, folder: String? = null) {
     val app = app()
     val library by app.repository.state.collectAsState()
     val existing = playlistId?.let { id -> library.playlists.firstOrNull { it.id == id } }
@@ -91,7 +91,7 @@ fun SmartEditorScreen(nav: NavHostController, playlistId: String?) {
                 color = Lux.text, fontSize = 20.sp, modifier = Modifier.weight(1f),
             )
             TextButton(onClick = {
-                if (existing == null) app.repository.createSmartPlaylist(name, p)
+                if (existing == null) app.repository.createSmartPlaylist(name, p, folder)
                 else app.repository.setSmartRules(existing.id, name, p)
                 nav.popBackStack()
             }) { Text("SAVE", color = Lux.accent) }
@@ -166,7 +166,7 @@ fun SmartEditorScreen(nav: NavHostController, playlistId: String?) {
             if (library.formatVersion < 2) {
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "Your LuxTunes doesn't take playlists back yet (it needs version 0.6.0 or newer). " +
+                    "Your LuxTunes does not take playlists back yet (it needs version 0.6.0 or newer). " +
                         "This playlist stays on the phone until it does.",
                     color = Lux.dim, fontSize = 13.sp,
                 )

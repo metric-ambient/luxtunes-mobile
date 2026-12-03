@@ -134,7 +134,7 @@ fun ThemeSettingsScreen(nav: NavHostController) {
         ToggleRow(
             "Auto Accent",
             "Take the accent color from the album art: the playing songs, or the album or artist " +
-                "you're looking at. When the art has no color that stands out on the background, " +
+                "you are looking at. When the art has no color that stands out on the background, " +
                 "your own accent color above is used. Works in all three styles.",
             s.autoAccent,
         ) { on -> prefs.update { it.copy(autoAccent = on) } }
@@ -147,7 +147,7 @@ fun ThemeSettingsScreen(nav: NavHostController) {
             s.noAlbumArt,
         ) { on -> prefs.update { it.copy(noAlbumArt = on) } }
         ToggleRow(
-            "Highlight lyrics as they're sung",
+            "Highlight lyrics as they are sung",
             "For songs with timed lyrics, the line being sung is lit up and kept in the middle.",
             s.followLyrics,
         ) { on -> prefs.update { it.copy(followLyrics = on) } }

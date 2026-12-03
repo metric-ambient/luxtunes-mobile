@@ -70,7 +70,7 @@ fun AddFolderHost() {
                                     else "${plural(a.added, "song")} ${if (a.moving) "moved" else "copied"} into your library."
                                 )
                                 if (a.skipped > 0) append("\n${plural(a.skipped, "song")} already in the library, left where they are.")
-                                if (a.failed > 0) append("\n${plural(a.failed, "file")} couldn't be read or ${if (a.moving) "moved" else "copied"}.")
+                                if (a.failed > 0) append("\n${plural(a.failed, "file")} could not be read or ${if (a.moving) "moved" else "copied"}.")
                                 if (a.added > 0) append("\n\nThey go to LuxTunes on your computer at the next sync.")
                             }
                         )

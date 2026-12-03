@@ -68,8 +68,39 @@ object RadioMix {
         val opinions: Map<String, Opinion>,
         val catalogue: GenreCatalogue?,
     ) {
-        val music: List<Track> = library.filter { it.mediaKind == "music" }
+        /** The music, each song with no genre given its artist's commonest one (for the mix only). */
+        val music: List<Track> = borrowedGenres(library.filter { it.mediaKind == "music" })
         val byId: Map<String, Track> = library.associateBy { it.id }
+        private val musicById: Map<String, Track> by lazy { music.associateBy { it.id } }
+
+        /** A song as the mix sees it (with a borrowed genre, if it has none). */
+        fun borrowed(t: Track): Track = musicById[t.id] ?: t
+    }
+
+    /**
+     * The songs, with each one that has no genre given (in a copy) the genre its artist's
+     * other songs have most, as LuxTunes does (radio.borrowed_genres). Everyone a song is
+     * by counts (Artist, Album Artist, and each of its Artists). Songs with a genre, and
+     * songs whose artists have none anywhere, are as they were. Nothing is saved: only the
+     * mix sees it, and Get Info still shows no genre.
+     */
+    fun borrowedGenres(tracks: List<Track>): List<Track> {
+        val byArtist = HashMap<String, LinkedHashMap<String, Int>>()
+        for (t in tracks) {
+            val g = t.genre.trim()
+            if (g.isEmpty()) continue
+            for (who in whoOf(t)) byArtist.getOrPut(who) { LinkedHashMap() }.merge(g, 1, Int::plus)
+        }
+        if (byArtist.isEmpty()) return tracks
+        return tracks.map { t ->
+            if (t.genre.isNotBlank()) return@map t
+            val counts = LinkedHashMap<String, Int>()
+            for (who in whoOf(t)) byArtist[who]?.forEach { (g, n) -> counts.merge(g, n, Int::plus) }
+            var best: String? = null
+            var most = 0
+            for ((g, n) in counts) if (n > most) { best = g; most = n }
+            if (best == null) t else t.copy(genre = best)
+        }
     }
 
     /** The songs a radio starts from: the song, its album, or every song by its artist. */
@@ -96,7 +127,8 @@ object RadioMix {
     }
 
     /** A new radio from this song / its album / its artist (its songs picked and ordered). */
-    fun start(input: Input, kind: String, seed: Track, discover: Boolean = false, random: Random = Shuffle.freshRandom()): Radio {
+    fun start(input: Input, kind: String, start: Track, discover: Boolean = false, random: Random = Shuffle.freshRandom()): Radio {
+        val seed = input.borrowed(start)
         val seeds = seedTracks(input.music, kind, seed)
         val radio = Radio(kind, seed.id, Radio.titleFor(kind, seed), seedGenres(seeds, input.catalogue), emptyList(), discover)
         val picked = if (kind == "song") listOf(seed.id) + pick(input, radio, seeds, SIZE - 1, setOf(seed.id), random)
@@ -106,7 +138,7 @@ object RadioMix {
 
     /** `count` more songs for the end of the radio (none it already has). */
     fun extend(input: Input, radio: Radio, count: Int = TOP_UP, random: Random = Shuffle.freshRandom()): List<String> {
-        val seed = input.byId[radio.seedId] ?: return emptyList()
+        val seed = input.byId[radio.seedId]?.let { input.borrowed(it) } ?: return emptyList()
         val seeds = seedTracks(input.music, radio.kind, seed)
         return pick(input, radio, seeds, count, radio.trackIds.toSet(), random)
     }

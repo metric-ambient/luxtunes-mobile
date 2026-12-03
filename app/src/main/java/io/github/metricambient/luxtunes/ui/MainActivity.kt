@@ -107,6 +107,7 @@ object Routes {
     const val SETTINGS_HELP = "settings/help"
     const val SETTINGS_LICENSES = "settings/licenses"
     const val SETTINGS_WIFI = "settings/wifi"
+    const val SETTINGS_PODCASTS = "settings/podcasts"
     /** A paired computer's Wi-Fi sync screen (by its certificate's fingerprint). */
     fun wifiSync(fingerprint: String) = "wifi/$fingerprint"
     fun album(key: String) = "album/${Uri.encode(key)}"
@@ -119,6 +120,10 @@ object Routes {
     const val VIDEO = "video"
     fun playlist(id: String) = "playlist/${Uri.encode(id)}"
     const val SMART_NEW = "smart/new"
+    /** A new smart playlist made inside a playlist folder. */
+    fun smartNewIn(folder: String) = "smart/new/${Uri.encode(folder)}"
+    /** A playlist folder's screen. */
+    fun playlistFolder(id: String) = "folder/${Uri.encode(id)}"
     fun smartEdit(id: String) = "smart/edit/${Uri.encode(id)}"
 }
 
@@ -156,7 +161,7 @@ private fun Root() {
     LaunchedEffect(storageNews) {
         when (storageNews) {
             Repository.StorageNews.SWITCHED ->
-                Notice.show("Your library's SD card isn't in the phone. Showing the library on internal storage.")
+                Notice.show("Your library's SD card is not in the phone. Showing the library on internal storage.")
             Repository.StorageNews.CARD_BACK -> Dialogs.show(
                 DialogRequest.Choose(
                     "Your SD card is back", listOf("Use the library on the SD card", "Keep using internal storage"), -1,
@@ -258,6 +263,12 @@ private fun MainScreens() {
                 screen(nav, Routes.SETTINGS) { SettingsScreen(nav) }
                 screen(nav, Routes.SETTINGS_TABS) { TabsSettingsScreen(nav) }
                 screen(nav, Routes.SMART_NEW) { SmartEditorScreen(nav, null) }
+                screen(nav, "smart/new/{folder}", listOf(navArgument("folder") { type = NavType.StringType })) {
+                    SmartEditorScreen(nav, null, it.arguments?.getString("folder"))
+                }
+                screen(nav, "folder/{id}", listOf(navArgument("id") { type = NavType.StringType })) {
+                    PlaylistFolderScreen(nav, it.arguments?.getString("id").orEmpty())
+                }
                 screen(nav, "smart/edit/{id}", listOf(navArgument("id") { type = NavType.StringType })) {
                     SmartEditorScreen(nav, it.arguments?.getString("id"))
                 }
@@ -270,6 +281,7 @@ private fun MainScreens() {
                 screen(nav, Routes.SETTINGS_HELP) { HelpScreen(nav) }
                 screen(nav, Routes.SETTINGS_LICENSES) { LicensesScreen(nav) }
                 screen(nav, Routes.SETTINGS_WIFI) { WifiSettingsScreen(nav) }
+                screen(nav, Routes.SETTINGS_PODCASTS) { PodcastSettingsScreen(nav) }
                 screen(nav, "wifi/{fp}", listOf(navArgument("fp") { type = NavType.StringType })) {
                     WifiComputerScreen(nav, it.arguments?.getString("fp").orEmpty())
                 }

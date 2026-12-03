@@ -169,7 +169,7 @@ private fun lengthOf(tracks: List<Track>) = "${plural(tracks.size, "song")} · $
 private fun Missing(nav: NavHostController, what: String) {
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-            Text("This $what isn't on the phone any more.", color = Lux.dim)
+            Text("This $what is not on the phone any more.", color = Lux.dim)
         }
         PageBottomBar(nav, emptyList())
     }

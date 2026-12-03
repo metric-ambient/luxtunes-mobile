@@ -7,6 +7,19 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import java.io.File
 
+/** A playlist folder: LuxTunes' (or made on the phone). `parentId`: the folder it is in (null: the top level). */
+data class PlaylistFolder(val id: String, val name: String, val parentId: String?, val onPhone: Boolean = false, val changed: Boolean = false)
+
+/** A folder made, renamed, moved, or deleted on the phone, waiting to go to LuxTunes ("create", "update", "delete"). */
+data class FolderEdit(
+    val id: String,
+    val action: String,
+    val name: String = "",
+    val parent: String? = null,
+    val created: Long = System.currentTimeMillis(),
+    val state: Int = PlaylistEdit.NEW,
+)
+
 /** A playlist change made on the phone, waiting to go to LuxTunes (changes.json v2). */
 data class PlaylistEdit(
     val id: String,
@@ -17,6 +30,8 @@ data class PlaylistEdit(
     val smartInfo: ByteArray? = null,
     val smartCriteria: ByteArray? = null,
     val created: Long = System.currentTimeMillis(),
+    val folder: String? = null,         // the folder it goes in (null: the top level)…
+    val moved: Boolean = false,         // …sent only when it moved (or was made in a folder)
     val state: Int = NEW,
 ) {
     companion object {
@@ -33,7 +48,7 @@ data class PlaylistEdit(
  * (`playlist_edits`). The copy is replaced whenever LuxTunes writes a new
  * library.db; the other two only shrink once LuxTunes has taken the changes.
  */
-class AppDatabase(context: Context) : SQLiteOpenHelper(context, "app.db", null, 10) {
+class AppDatabase(context: Context) : SQLiteOpenHelper(context, "app.db", null, 12) {
 
     override fun onCreate(db: SQLiteDatabase) {
         createLibraryTables(db)
@@ -48,6 +63,8 @@ class AppDatabase(context: Context) : SQLiteOpenHelper(context, "app.db", null, 
         createPhoneTrackTable(db)
         createTagEditTable(db)
         createPodcastTables(db)
+        createPositionTable(db)
+        createFolderTables(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -91,6 +108,38 @@ class AppDatabase(context: Context) : SQLiteOpenHelper(context, "app.db", null, 
             createPodcastTables(db)
             db.delete("meta", "key = ?", arrayOf("imported_stamp"))
         }
+        if (oldVersion < 11) {
+            // LuxTunes 0.9.9: where you stopped, and each episode's plays and place. Take library.db in again.
+            createPositionTable(db)
+            for (c in listOf("plays", "position", "removed")) addColumn(db, "podcast_episodes", c)
+            db.delete("meta", "key = ?", arrayOf("imported_stamp"))
+        }
+        if (oldVersion < 12) {
+            // LuxTunes 0.9.9: playlist folders. Take library.db in again.
+            createFolderTables(db)
+            db.delete("meta", "key = ?", arrayOf("imported_stamp"))
+        }
+    }
+
+    /**
+     * Playlist folders: LuxTunes' (a copy from library.db, with each playlist's folder_id),
+     * and folders made, renamed, moved, or deleted on the phone, waiting to go to LuxTunes.
+     */
+    private fun createFolderTables(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS playlist_folders (id TEXT PRIMARY KEY, name TEXT, parent_id TEXT, position INTEGER)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS folder_edits (id TEXT PRIMARY KEY, action TEXT, name TEXT, parent_id TEXT, " +
+            "created INTEGER, state INTEGER)")
+        addColumn(db, "playlists", "folder_id")
+        addColumn(db, "playlist_edits", "folder_id")
+        addColumn(db, "playlist_edits", "moved")
+    }
+
+    /**
+     * Where you stopped in a podcast or audiobook on the phone (ms, from the file's start),
+     * with its state for LuxTunes (as playlist edits: new, in changes.json, taken).
+     */
+    private fun createPositionTable(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS positions (id TEXT PRIMARY KEY, position INTEGER, state INTEGER)")
     }
 
     /** Add a column unless the table already has it. */
@@ -136,7 +185,8 @@ class AppDatabase(context: Context) : SQLiteOpenHelper(context, "app.db", null, 
         db.execSQL("CREATE TABLE IF NOT EXISTS podcast_feeds (url TEXT PRIMARY KEY, title TEXT, author TEXT, " +
             "description TEXT, image_url TEXT, added TEXT)")
         db.execSQL("CREATE TABLE IF NOT EXISTS podcast_episodes (feed_url TEXT, guid TEXT, title TEXT, description TEXT, " +
-            "url TEXT, published TEXT, size INTEGER, duration INTEGER, track_id TEXT, PRIMARY KEY (feed_url, guid))")
+            "url TEXT, published TEXT, size INTEGER, duration INTEGER, track_id TEXT, plays INTEGER, position INTEGER, " +
+            "removed TEXT, PRIMARY KEY (feed_url, guid))")
         db.execSQL("CREATE TABLE IF NOT EXISTS phone_podcast_feeds (url TEXT PRIMARY KEY, title TEXT, author TEXT, " +
             "description TEXT, image_url TEXT, last_checked TEXT, last_error TEXT)")
         db.execSQL("CREATE TABLE IF NOT EXISTS phone_podcast_episodes (feed_url TEXT, guid TEXT, title TEXT, description TEXT, " +
@@ -229,11 +279,12 @@ class AppDatabase(context: Context) : SQLiteOpenHelper(context, "app.db", null, 
             val db = writableDatabase
             db.beginTransaction()
             try {
-                for (t in listOf("tracks", "playlists", "playlist_items", "reference_playlists", "reference_items")) {
+                for (t in listOf("tracks", "playlists", "playlist_items", "reference_playlists", "reference_items", "playlist_folders")) {
                     db.delete(t, null, null)
                 }
                 copyRows(src, db, "tracks", listOf("id", "path", "artwork") + TRACK_COLUMNS)
-                copyRows(src, db, "playlists", listOf("id", "name", "is_smart", "position", "smart_info", "smart_criteria"))
+                copyRows(src, db, "playlists", listOf("id", "name", "is_smart", "position", "smart_info", "smart_criteria", "folder_id"))
+                if ("playlist_folders" in tables) copyRows(src, db, "playlist_folders", listOf("id", "name", "parent_id", "position"))
                 copyRows(src, db, "playlist_items", listOf("playlist_id", "position", "track_id"))
                 if ("reference_playlists" in tables) {
                     copyRows(src, db, "reference_playlists", listOf("id", "name", "is_smart", "is_folder"))
@@ -247,7 +298,7 @@ class AppDatabase(context: Context) : SQLiteOpenHelper(context, "app.db", null, 
                 }
                 if ("podcast_episodes" in tables) {
                     copyRows(src, db, "podcast_episodes", listOf("feed_url", "guid", "title", "description", "url",
-                        "published", "size", "duration", "track_id"))
+                        "published", "size", "duration", "track_id", "plays", "position", "removed"))
                 }
                 db.setTransactionSuccessful()
             } finally {
@@ -330,7 +381,7 @@ class AppDatabase(context: Context) : SQLiteOpenHelper(context, "app.db", null, 
         }
         val out = ArrayList<Playlist>()
         readableDatabase.rawQuery(
-            "SELECT id, name, is_smart, smart_info, smart_criteria FROM playlists ORDER BY position", null
+            "SELECT id, name, is_smart, smart_info, smart_criteria, folder_id FROM playlists ORDER BY position", null
         ).use { c ->
             while (c.moveToNext()) {
                 val id = c.getString(0)
@@ -339,6 +390,7 @@ class AppDatabase(context: Context) : SQLiteOpenHelper(context, "app.db", null, 
                     trackIds = items[id].orEmpty(),
                     smartInfo = if (c.isNull(3)) null else c.getBlob(3),
                     smartCriteria = if (c.isNull(4)) null else c.getBlob(4),
+                    folderId = c.getString(5)?.ifBlank { null },
                 )
             }
         }
@@ -441,7 +493,7 @@ class AppDatabase(context: Context) : SQLiteOpenHelper(context, "app.db", null, 
     fun loadEdits(): List<PlaylistEdit> {
         val out = ArrayList<PlaylistEdit>()
         readableDatabase.rawQuery(
-            "SELECT id, action, name, is_smart, items, smart_info, smart_criteria, created, state " +
+            "SELECT id, action, name, is_smart, items, smart_info, smart_criteria, created, state, folder_id, moved " +
                 "FROM playlist_edits ORDER BY created", null
         ).use { c ->
             while (c.moveToNext()) {
@@ -455,6 +507,8 @@ class AppDatabase(context: Context) : SQLiteOpenHelper(context, "app.db", null, 
                     smartCriteria = if (c.isNull(6)) null else c.getBlob(6),
                     created = c.getLong(7),
                     state = c.getInt(8),
+                    folder = c.getString(9)?.ifBlank { null },
+                    moved = !c.isNull(10) && c.getInt(10) != 0,
                 )
             }
         }
@@ -470,7 +524,43 @@ class AppDatabase(context: Context) : SQLiteOpenHelper(context, "app.db", null, 
             if (e.smartInfo == null) putNull("smart_info") else put("smart_info", e.smartInfo)
             if (e.smartCriteria == null) putNull("smart_criteria") else put("smart_criteria", e.smartCriteria)
             put("created", e.created); put("state", e.state)
+            put("folder_id", e.folder); put("moved", if (e.moved) 1 else 0)
         }, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    // ---- Playlist folders ---------------------------------------------------------------
+
+    /** LuxTunes' folders, A-Z (its order). */
+    fun loadFolders(): List<PlaylistFolder> {
+        val out = ArrayList<PlaylistFolder>()
+        readableDatabase.rawQuery("SELECT id, name, parent_id FROM playlist_folders ORDER BY position", null).use { c ->
+            while (c.moveToNext()) out += PlaylistFolder(c.getString(0), c.getString(1) ?: "Folder", c.getString(2)?.ifBlank { null })
+        }
+        return out
+    }
+
+    fun loadFolderEdits(): List<FolderEdit> {
+        val out = ArrayList<FolderEdit>()
+        readableDatabase.rawQuery("SELECT id, action, name, parent_id, created, state FROM folder_edits ORDER BY created", null).use { c ->
+            while (c.moveToNext()) out += FolderEdit(c.getString(0), c.getString(1) ?: "update", c.getString(2).orEmpty(),
+                c.getString(3)?.ifBlank { null }, c.getLong(4), c.getInt(5))
+        }
+        return out
+    }
+
+    fun saveFolderEdit(e: FolderEdit) {
+        writableDatabase.insertWithOnConflict("folder_edits", null, ContentValues().apply {
+            put("id", e.id); put("action", e.action); put("name", e.name); put("parent_id", e.parent)
+            put("created", e.created); put("state", e.state)
+        }, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    fun deleteFolderEdits(ids: Collection<String>) = inOneGo { db ->
+        for (id in ids) db.delete("folder_edits", "id = ?", arrayOf(id))
+    }
+
+    fun setFolderEditStates(ids: Collection<String>, state: Int) = inOneGo { db ->
+        for (id in ids) db.update("folder_edits", ContentValues().apply { put("state", state) }, "id = ?", arrayOf(id))
     }
 
     fun deleteEdit(id: String) {
@@ -546,6 +636,7 @@ class AppDatabase(context: Context) : SQLiteOpenHelper(context, "app.db", null, 
 
     fun clearEdits() {
         writableDatabase.delete("playlist_edits", null, null)
+        writableDatabase.delete("folder_edits", null, null)
         writableDatabase.delete("tag_edits", null, null)
     }
 
@@ -591,6 +682,26 @@ class AppDatabase(context: Context) : SQLiteOpenHelper(context, "app.db", null, 
         } finally {
             db.endTransaction()
         }
+    }
+
+    // ---- Where you stopped -------------------------------------------------------------
+
+    fun loadPositions(): Map<String, Pair<Long, Int>> {
+        val out = HashMap<String, Pair<Long, Int>>()
+        readableDatabase.rawQuery("SELECT id, position, state FROM positions", null).use { c ->
+            while (c.moveToNext()) out[c.getString(0)] = c.getLong(1) to c.getInt(2)
+        }
+        return out
+    }
+
+    fun savePosition(id: String, position: Long, state: Int) {
+        writableDatabase.insertWithOnConflict("positions", null, ContentValues().apply {
+            put("id", id); put("position", position); put("state", state)
+        }, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    fun deletePositions(ids: Collection<String>) = inOneGo { db ->
+        for (id in ids) db.delete("positions", "id = ?", arrayOf(id))
     }
 
     // ---- Podcasts -----------------------------------------------------------------------
@@ -666,8 +777,8 @@ class AppDatabase(context: Context) : SQLiteOpenHelper(context, "app.db", null, 
         for (r in rows("SELECT * FROM phone_podcast_episodes WHERE feed_url = ?", arrayOf(url))) {
             val guid = r["guid"].toString()
             val old = merged[guid]
-            // Downloaded on either side: keep that.
-            merged[guid] = if (old != null && r["track_id"] == null) r + ("track_id" to old["track_id"]) else r
+            // What the phone read wins; LuxTunes' download, plays, and place stay where the phone has none.
+            merged[guid] = if (old != null) old + r.filterValues { it != null } else r
         }
         return merged.values.toList()
     }

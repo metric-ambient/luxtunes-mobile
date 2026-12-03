@@ -155,7 +155,7 @@ fun LibrarySettingsScreen(nav: NavHostController) {
         null -> "Any"
     }
     val written = when {
-        library.changesError != null -> "Couldn't write it (${library.changesError})"
+        library.changesError != null -> "Could not write it (${library.changesError})"
         library.changesWritten > 0 -> "Written " + java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT)
             .format(java.util.Date(library.changesWritten))
         else -> "Not written since the app started"
@@ -190,7 +190,7 @@ fun LibrarySettingsScreen(nav: NavHostController) {
             "Change Library Location",
             if (canChoose) "Choose whether the LuxTunes folder is on the phone's own storage or the SD card. " +
                 "Choosing one looks for the library there again."
-            else "There's no SD card in the phone, so the library is on its own storage. Choosing it looks for " +
+            else "There is no SD card in the phone, so the library is on its own storage. Choosing it looks for " +
                 "the library there again (for example after LuxTunes switched to syncing to internal storage).",
         ) { Dialogs.show(DialogRequest.ChooseStorage(firstTime = false)) }
         ButtonWithHelp(
@@ -210,6 +210,11 @@ fun LibrarySettingsScreen(nav: NavHostController) {
         Heading("Radio Mix")
         ChoiceRow("Radio Mix Likes & Dislikes", "Songs you liked or turned down on a Radio Mix (kept on this phone only)") {
             nav.go(Routes.RADIO_LIKES)
+        }
+        HorizontalDivider(color = Lux.panel)
+        Heading("Podcasts")
+        ChoiceRow("Podcast Settings", "Remove unplayed or played episodes after some days") {
+            nav.go(Routes.SETTINGS_PODCASTS)
         }
         Spacer(Modifier.height(16.dp))
     }
@@ -315,7 +320,7 @@ fun UpdateDialogs() {
                                 else -> UpdateStep.UpToDate
                             }
                         } catch (e: Exception) {
-                            UpdateStep.Failed("Couldn't reach GitHub: ${e.message ?: e.javaClass.simpleName}")
+                            UpdateStep.Failed("Could not reach GitHub: ${e.message ?: e.javaClass.simpleName}")
                         }
                     }
                 }) { Text("Check") }

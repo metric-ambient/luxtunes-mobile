@@ -82,7 +82,7 @@ fun PlaybackSettingsScreen(nav: NavHostController) {
         ) { on -> prefs.update { it.copy(obeyHeadset = on) } }
         ToggleRow(
             "High Priority Mode",
-            "Ask Android to send headset buttons to LuxTunes even when it isn't playing: " +
+            "Ask Android to send headset buttons to LuxTunes even when it is not playing: " +
                 "pressing play picks up where you left off.",
             s.highPriority,
         ) { on -> prefs.update { it.copy(highPriority = on) } }
@@ -109,7 +109,7 @@ fun PlaybackSettingsScreen(nav: NavHostController) {
         ) { on -> prefs.update { it.copy(blockReceiverPlay = on) } }
         Text(
             "Connecting only starts music while LuxTunes is running (open, or in the background). " +
-                "Android doesn't let apps wake up just because headphones were connected.",
+                "Android does not let apps wake up just because headphones were connected.",
             color = Lux.dim, fontSize = 14.sp, modifier = Modifier.padding(16.dp),
         )
     }
@@ -158,23 +158,31 @@ private val HELP: List<Pair<String, String>> = listOf(
         "network changes, sync once by cable. Forget This Computer (in a computer's menu) stops it " +
         "from ever syncing with this phone over Wi-Fi.",
     "Podcasts" to
-        "You can subscribe to podcasts on the phone, as in LuxTunes. At the top of the Podcasts tab:\n" +
+        "You can subscribe to podcasts on the phone, as in LuxTunes.\n\n" +
+        "At the top of the Podcasts tab:\n" +
         "• Subscribe to Podcast: paste the podcast's feed address (its RSS link, usually on the " +
-        "podcast's website). The app reads the feed, remembers every episode it lists, and downloads " +
-        "the newest one.\n" +
-        "• Refresh Podcasts: checks every podcast you subscribe to and downloads the episodes that are " +
-        "new since the last check. Older ones are not downloaded by themselves.\n\n" +
-        "Open a podcast and tap All Episodes to see every episode its feed offers, newest first. " +
-        "Tap the download button beside one to get it, tap an episode to read its description, or " +
-        "Unsubscribe. Unsubscribing keeps the episodes you downloaded, and an episode you delete is " +
-        "not downloaded again by a refresh.\n\n" +
-        "The app only goes online when you tap, and it asks first, every time. Nothing is checked in " +
-        "the background or when the app " +
-        "opens. Downloads go on with the screen off; the bar above the floating player shows them, " +
-        "with Cancel.\n\n" +
-        "Episodes go into the LuxTunes folder, where LuxTunes would put them, and go to LuxTunes on " +
-        "your computer at the next sync, with your subscriptions. The podcasts you subscribe to in " +
-        "LuxTunes show here too, and Refresh Podcasts checks them as well.",
+        "podcast's website). You get its newest episode.\n" +
+        "• Refresh Podcasts: gets the new episodes of every podcast you subscribe to. While it runs, " +
+        "it turns into Cancel.\n" +
+        "• Settings: Podcast Settings (below).\n\n" +
+        "Open a podcast and tap All Episodes to see every episode it offers, newest first:\n" +
+        "• The download button beside an episode gets it. Tap an episode to read about it.\n" +
+        "• Download All gets every episode that isn't on the phone yet. It works on Wi-Fi only, " +
+        "and says first how much space they take.\n" +
+        "• Refresh gets the new episodes of just this podcast.\n" +
+        "• Unsubscribe stops getting new episodes. The ones you have stay.\n" +
+        "Played episodes are greyed. One you're partway through shows how far in you are.\n\n" +
+        "Podcasts and audiobooks start where you stopped. Where you stopped goes to LuxTunes at the " +
+        "next sync.\n\n" +
+        "Podcast Settings can remove old episodes: unplayed ones after some days, and played ones " +
+        "after some days. Both are off at first. An episode you're partway through always stays. " +
+        "They're the same settings as in LuxTunes on your computer. Find them on the Podcasts tab " +
+        "(Settings), or in Settings → Library & Sync.\n\n" +
+        "The app only goes online when you tap, and it asks first, every time. Downloads keep going " +
+        "with the screen off. The bar above the floating player shows them, with Cancel.\n\n" +
+        "New episodes and subscriptions go to LuxTunes on your computer at the next sync. Podcasts " +
+        "you subscribe to in LuxTunes show here too. An episode you delete isn't downloaded again " +
+        "by a refresh.",
     "Playing music" to
         "Tap a song to play it (Settings → Tabs & Browsing → Default Song Action decides what plays: the " +
         "list from that song, just that song, or the list shuffled).\n\n" +
@@ -275,11 +283,15 @@ private val HELP: List<Pair<String, String>> = listOf(
         "their own (Search and Radio Mix still find them). Settings → Tabs & Browsing → Group Compilations " +
         "turns this off: then compilation songs are listed under each of their artists.",
     "Playlists and smart playlists" to
-        "In the Playlists tab, use Create Playlist, or add songs from any ⋮ menu → Add to " +
-        "playlist. When the list of playlists is longer than the window, an arrow at its top or " +
-        "bottom shows there's more to scroll to.\n\nCreate Smart Playlist makes a playlist that fills itself from rules, " +
-        "like \"Rating is 5 stars\" or \"Genre contains Rock\". Smart playlists work the same " +
-        "way as in LuxTunes and go back to it at the next sync.",
+        "On the Playlists tab, tap Create Playlist. Or add songs from any ⋮ menu: Add to Playlist.\n\n" +
+        "Create Smart Playlist makes a playlist that fills itself from rules, like \"Rating is " +
+        "5 stars\" or \"Genre contains Rock\". Smart playlists work as in LuxTunes.\n\n" +
+        "Folders from LuxTunes show at the top of the Playlists tab. Tap one to see what's in it. " +
+        "New Folder makes one; a playlist or folder made inside a folder goes in it. A playlist's " +
+        "or folder's ⋮ menu has Move to Folder…, and a folder's has Rename… and Delete Folder. " +
+        "Deleting a folder keeps its playlists: they move up one level.\n\n" +
+        "New playlists, folders, and changes go to LuxTunes at the next sync. (Folders need " +
+        "LuxTunes 0.9.9 or newer.)",
     "Selecting several songs" to
         "Long-press a song, album, or artist to start ticking, then tick the others you want (the " +
         "box at the top right ticks everything; tap it again to clear). Then add them to the " +
@@ -291,7 +303,8 @@ private val HELP: List<Pair<String, String>> = listOf(
         "Settings → Sound has the equalizer (with the same presets as LuxTunes), crossfade " +
         "between songs, playback speed for music, audiobooks, and podcasts, ReplayGain (evens out " +
         "loudness) and mono.\n\n" +
-        "The equalizer button at the bottom of Now Playing switches presets quickly.\n\n" +
+        "The equalizer button at the bottom of Now Playing switches presets quickly. It lights up " +
+        "while the equalizer is on.\n\n" +
         "Set EQ… in a song's, album's, artist's, or playlist's ⋮ menu gives those songs their own " +
         "preset (as LuxTunes does). It goes to LuxTunes at the next sync.\n\n" +
         "What happens during phone calls and when another app plays sound (pause, carry on " +
