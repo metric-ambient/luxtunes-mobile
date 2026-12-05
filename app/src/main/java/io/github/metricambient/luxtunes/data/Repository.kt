@@ -1420,7 +1420,10 @@ class Repository(private val context: Context, private val prefs: Prefs) {
 
     // ---- For the player ------------------------------------------------------------------
 
-    fun track(id: String): Track? = _state.value.byId[id] ?: early[id]
+    fun track(id: String): Track? = _state.value.byId[id] ?: early[id] ?: source?.track(id)
+
+    /** The TV app's library (null on a phone): the player finds the items it asks for there too. */
+    @Volatile var source: LibrarySource? = null
 
     // ---- Starting up quickly ---------------------------------------------------------------
     // Loading the whole library takes a few seconds. The song from last time is read on
@@ -1432,6 +1435,7 @@ class Repository(private val context: Context, private val prefs: Prefs) {
     /** One song, read straight from the app's database (call off the main thread). */
     fun loadEarly(id: String): Track? {
         _state.value.byId[id]?.let { return it }
+        source?.track(id)?.let { return it }
         if (!LuxFolder.hasAccess(context)) return null
         if (earlyFolder == null) earlyFolder = LuxFolder.find(context, prefs.current.storage)
         return db.loadTrack(id)?.also { early[id] = it }
@@ -1442,6 +1446,7 @@ class Repository(private val context: Context, private val prefs: Prefs) {
 
     /** A playable item for a song (the player service asks for these by ID). */
     fun mediaItem(id: String): MediaItem? {
+        source?.let { s -> s.track(id)?.let { return s.mediaItem(it) } }
         val t = track(id) ?: return null
         val folder = folderNow() ?: return null
         val file = LuxFolder.inside(folder, t.path) ?: return null

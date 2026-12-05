@@ -29,6 +29,20 @@ android {
             ?: "dev"
     }
 
+    // One codebase, two apps. The phone app never streams: the TV's streaming code is only
+    // in src/tv, so it is not in the phone APK at all (scripts/check-phone-apk.sh checks).
+    flavorDimensions += "device"
+    productFlavors {
+        create("phone") {
+            dimension = "device"
+            isDefault = true
+        }
+        create("tv") {
+            dimension = "device"
+            applicationIdSuffix = ".tv"         // io.github.metricambient.luxtunes.tv
+        }
+    }
+
     signingConfigs {
         create("release") {
             if (keystorePath != null) {

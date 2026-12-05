@@ -1,4 +1,5 @@
-# Builds the APK on every push. A tag like v0.1.0 also publishes a GitHub release.
+# Builds the two APKs on every push: the phone app (LuxTunes-Mobile.apk) and the TV app
+# (LuxTunes-TV.apk). A tag like v0.1.0 also publishes a GitHub release with both.
 #
 # The signing key is the one thing that can't be replaced, so it's kept away from
 # everything else: Gradle builds the APK unsigned (it never sees the key), then one
@@ -33,7 +34,14 @@ jobs:
       - name: Test and build (unsigned)
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon testDebugUnitTest assembleRelease
+          ./gradlew --no-daemon testPhoneDebugUnitTest testTvDebugUnitTest assemblePhoneRelease assembleTvRelease
+
+      # The phone app must never stream: stop here if any TV code or TV entry got into it.
+      - name: Check the phone APK has no TV parts
+        run: |
+          bash scripts/check-phone-apk.sh \
+            app/build/outputs/apk/phone/release/app-phone-release-unsigned.apk \
+            app/build/outputs/apk/tv/release/app-tv-release-unsigned.apk
 
       - name: Sign
         env:
@@ -54,28 +62,35 @@ jobs:
           KEY="$RUNNER_TEMP/release.jks"
           trap 'rm -f "$KEY"' EXIT          # the key is gone when this step ends, however it ends
           echo "$KEYSTORE_BASE64" | base64 -d > "$KEY"
-          "$TOOLS/zipalign" -p -f 4 app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/aligned.apk"
-          "$TOOLS/apksigner" sign --ks "$KEY" --ks-key-alias luxtunes \
-            --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEYSTORE_PASSWORD \
-            --out app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/aligned.apk"
+          # Both apps are signed with the same key, each into its own named file.
+          sign() {
+            "$TOOLS/zipalign" -p -f 4 "$1" "$RUNNER_TEMP/aligned.apk"
+            "$TOOLS/apksigner" sign --ks "$KEY" --ks-key-alias luxtunes \
+              --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEYSTORE_PASSWORD \
+              --out "$2" "$RUNNER_TEMP/aligned.apk"
+            rm -f "$RUNNER_TEMP/aligned.apk"
+          }
+          sign app/build/outputs/apk/phone/release/app-phone-release-unsigned.apk LuxTunes-Mobile.apk
+          sign app/build/outputs/apk/tv/release/app-tv-release-unsigned.apk LuxTunes-TV.apk
 
       - name: Show the signing certificate
         run: |
           APKSIGNER=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
-          "$APKSIGNER" verify --print-certs app/build/outputs/apk/release/app-release.apk | grep -i "SHA-256"
+          "$APKSIGNER" verify --print-certs LuxTunes-Mobile.apk | grep -i "SHA-256"
+          "$APKSIGNER" verify --print-certs LuxTunes-TV.apk | grep -i "SHA-256"
 
-      # One APK, always under the same name: the website links to
+      # Each APK always has the same name: the website links to
       # .../releases/latest/download/LuxTunes-Mobile.apk, and the version is in the tag.
+      # Each app's Check for Updates takes only its own file.
       # (The run's artifact carries the build number in its own name.)
-      - name: Name the APK
-        run: cp app/build/outputs/apk/release/app-release.apk LuxTunes-Mobile.apk
-
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: LuxTunes-Mobile-${{ github.run_number }}
-          path: LuxTunes-Mobile.apk
+          path: |
+            LuxTunes-Mobile.apk
+            LuxTunes-TV.apk
 
-  # Only for a v… tag: publish the signed APK. This job never has the key; it's the
+  # Only for a v… tag: publish the signed APKs. This job never has the key; it's the
   # only one allowed to write to the repository (to make the release).
   release:
     needs: build
@@ -95,5 +110,7 @@ jobs:
       - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
           name: ${{ env.RELEASE_NAME }}
-          files: LuxTunes-Mobile.apk
+          files: |
+            LuxTunes-Mobile.apk
+            LuxTunes-TV.apk
           fail_on_unmatched_files: true

@@ -1,6 +1,7 @@
 package io.github.metricambient.luxtunes.data
 
 import android.content.Context
+import io.github.metricambient.luxtunes.Device
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
@@ -26,8 +27,11 @@ object Updater {
     private const val MAX_ANSWER = 4L * 1024 * 1024          // the release's JSON
     private const val MAX_APK = 200L * 1024 * 1024
 
-    /** Each release has one APK, always under this name (the version is in the release's tag). */
-    const val APK_NAME = "LuxTunes-Mobile.apk"
+    /**
+     * A release has two APKs, each always under the same name (the version is in the tag):
+     * LuxTunes-Mobile.apk and LuxTunes-TV.apk. Each app takes only its own (Device).
+     */
+    const val APK_NAME = Device.APK_NAME
 
     data class Release(
         val tag: String, val version: String, val apkUrl: String, val notes: String,

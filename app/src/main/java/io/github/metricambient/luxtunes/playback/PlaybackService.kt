@@ -44,7 +44,7 @@ import io.github.metricambient.luxtunes.data.RadioMix
 import io.github.metricambient.luxtunes.data.ReplayGain
 import io.github.metricambient.luxtunes.data.Track
 import io.github.metricambient.luxtunes.data.Transition
-import io.github.metricambient.luxtunes.ui.MainActivity
+import io.github.metricambient.luxtunes.Device
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.withContext
@@ -175,7 +175,7 @@ class PlaybackService : MediaLibraryService() {
         }
 
         val open = PendingIntent.getActivity(
-            this, 0, Intent(this, MainActivity::class.java),
+            this, 0, Intent(this, Device.screen),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         session = MediaLibrarySession.Builder(this, player, callback)

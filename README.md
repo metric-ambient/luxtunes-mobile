@@ -4,6 +4,14 @@ An Android music player for the music that [LuxTunes](https://github.com/metric-
 syncs to your phone. Plays, skips, ratings, playlists, and edits go back to LuxTunes at the
 next sync.
 
+There are two apps, built from this one project:
+
+- **LuxTunes** for phones (`LuxTunes-Mobile.apk`): plays the library synced to the phone.
+- **LuxTunes for TV** (`LuxTunes-TV.apk`), for Android TV and Google TV boxes: will play your
+  library streamed from LuxTunes on your computer, over your home network. For now it shows
+  a made-up library, so its screens can be tried. The phone app has none of the streaming
+  code, and every build checks that.
+
 > **Disclaimer**
 >
 > LuxTunes was written entirely by Claude Opus 5.5.
@@ -103,6 +111,9 @@ network it was paired on; it never listens and never searches the network. The c
 only reach the `LuxTunes` folders. The app makes up a random identifier once, so LuxTunes
 recognizes the phone; it is not tied to the phone or to you.
 
+The TV app goes online only when you choose Check for Updates. (Streaming, when it comes,
+will only reach your own computer on your home network, never the internet.)
+
 Radio Mix is worked out on the phone. The mix and your Radio Mix likes and dislikes are kept in
 the app's private storage (never the shared `LuxTunes` folder), and are never sent or synced.
 
@@ -113,6 +124,8 @@ LuxTunes desktop app.
 
 ## Installing
 
+### On a phone
+
 1. Download `LuxTunes-Mobile.apk` from the latest release onto your phone
    ([direct link](https://github.com/metric-ambient/luxtunes-mobile/releases/latest/download/LuxTunes-Mobile.apk)).
 2. Open it. Android asks you to allow installing apps from your browser or file manager
@@ -121,6 +134,23 @@ LuxTunes desktop app.
    read the LuxTunes folder and write `changes.json` there.
 4. Sync your phone from LuxTunes on the computer (USB, "File transfer" mode), then open
    the app.
+
+### On a TV box
+
+A TV has no browser for downloads, so the APK goes on with a helper app:
+
+1. On the TV box, install **Downloader** (by AFTVnews) from the Play Store.
+2. Open it and enter the address
+   `https://github.com/metric-ambient/luxtunes-mobile/releases/latest/download/LuxTunes-TV.apk`.
+3. When it has downloaded, choose **Install**. The first time, Android asks you to allow
+   Downloader to install apps; allow it, then go back and choose Install again.
+4. LuxTunes appears on the TV's home screen (on some TVs, under **Apps**).
+
+Updates come from the TV app itself: Settings → **Check for Updates**. The first time,
+the TV asks you to allow LuxTunes to install apps.
+
+(Or, from a computer with `adb`: `adb connect <the TV's address>`, then
+`adb install LuxTunes-TV.apk`.)
 
 ## How it works with LuxTunes
 
@@ -155,11 +185,14 @@ The folder format is described in the LuxTunes repo
 ## Project layout
 
 ```
-app/src/main/java/io/github/metricambient/luxtunes/
+app/src/main/java/io/github/metricambient/luxtunes/    shared by both apps
     data/       LuxTunes folder, library import, the app's database, changes.json
     playback/   playback service and the connection to it
-    ui/         screens (Compose)
-app/src/test/   unit tests (fake data only)
+    ui/         the phone's screens (Compose)
+app/src/phone/  the phone app's own parts (its manifest)
+app/src/tv/     the TV app: its screens (tv/), its manifest, and its banner
+app/src/test/   unit tests (fake data only); app/src/testTv/ for the TV's
+scripts/check-phone-apk.sh   stops the build if TV code gets into the phone APK
 ```
 
 ## License

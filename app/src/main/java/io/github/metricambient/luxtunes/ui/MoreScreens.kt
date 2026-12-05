@@ -349,6 +349,11 @@ private val HELP: List<Pair<String, String>> = listOf(
         "Check for Updates is in the main More menu and in Settings. The app asks before " +
         "going online, downloads the new version from the project's GitHub page, and Android " +
         "asks you to confirm installing it.",
+    "LuxTunes on a TV" to
+        "There's a separate LuxTunes app for Android TV and Google TV boxes, LuxTunes-TV.apk, on the " +
+        "same GitHub page. It will play your library streamed from LuxTunes on your computer, over your " +
+        "home network; for now it shows a made-up library to try its screens. This phone app never " +
+        "streams, and the two can be installed side by side.",
     "Something's not right" to
         "• No music: make sure the sync finished, then use Rescan Device in the main More menu or Settings.\n" +
         "• Plays or ratings didn't reach LuxTunes: open the app once after listening, before syncing.\n" +
