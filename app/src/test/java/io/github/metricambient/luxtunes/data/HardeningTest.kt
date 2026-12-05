@@ -1,5 +1,6 @@
 package io.github.metricambient.luxtunes.data
 
+import io.github.metricambient.luxtunes.Device
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -49,6 +50,7 @@ class HardeningTest {
         assertFalse(Updater.isNewer("v0.9.6", "0.9.7"))
         assertTrue(Updater.isNewer("v0.9.8", "dev"))         // a test build is offered the release
         assertFalse(Updater.isNewer("nightly", "0.9.7"))
-        assertEquals("LuxTunes-Mobile.apk", Updater.APK_NAME)
+        // Each app takes only its own file from a release.
+        assertEquals(if (Device.IS_TV) "LuxTunes-TV.apk" else "LuxTunes-Mobile.apk", Updater.APK_NAME)
     }
 }
