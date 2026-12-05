@@ -1,0 +1,4 @@
+#!/bin/sh
+# Runs before every push: stops it if anything would be published that does not
+# belong in the repository (see scripts/check_push.py).
+exec python3 "$(git rev-parse --show-toplevel)/scripts/check_push.py" pre-push

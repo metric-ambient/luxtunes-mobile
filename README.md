@@ -193,6 +193,8 @@ app/src/phone/  the phone app's own parts (its manifest)
 app/src/tv/     the TV app: its screens (tv/), its manifest, and its banner
 app/src/test/   unit tests (fake data only); app/src/testTv/ for the TV's
 scripts/check-phone-apk.sh   stops the build if TV code gets into the phone APK
+scripts/check_push.py        stops a commit or push of anything that is not a project file
+.githooks/pre-push           runs that check on every push
 ```
 
 ## License

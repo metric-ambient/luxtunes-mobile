@@ -1,7 +1,23 @@
+# Only the project's own files are tracked. Everything else at the top level is
+# ignored, so files kept beside the project can never be added by mistake.
+/*
+!/.github/
+!/.githooks/
+!/app/
+!/gradle/
+!/scripts/
+!/.gitignore
+!/build.gradle.kts
+!/settings.gradle.kts
+!/gradle.properties
+!/gradlew
+!/gradlew.bat
+!/LICENSE
+!/README.md
+
 # Build output
 .gradle/
 build/
-app/build/
 local.properties
 *.apk
 *.aab
@@ -11,10 +27,6 @@ local.properties
 *.iml
 .vscode/
 
-# Signing keys never go in the repo
+# Signing keys
 *.jks
 *.keystore
-signing/
-
-# Claude's notes and requests for the LuxTunes chat
-Claude outputs/
