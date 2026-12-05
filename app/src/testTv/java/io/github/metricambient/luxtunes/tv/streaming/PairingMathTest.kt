@@ -1,0 +1,51 @@
+package io.github.metricambient.luxtunes.tv.streaming
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** Pairing with a one-time code (made-up values only). */
+class PairingMathTest {
+    private fun hex(b: ByteArray) = b.joinToString("") { "%02x".format(it) }
+
+    @Test
+    fun codesAreNormalized() {
+        assertEquals("7K3QDXM92A", PairingMath.normalizeCode("7k3qd-xm92a"))
+        assertEquals("7K3QDXM92A", PairingMath.normalizeCode(" 7K3QD XM92A "))
+        assertEquals("01100ABCDE", PairingMath.normalizeCode("OIL0O-abcde"))
+        assertNull(PairingMath.normalizeCode("7K3QD"))            // too short
+        assertNull(PairingMath.normalizeCode("7K3QD-XM92U"))      // U is not in the alphabet
+    }
+
+    @Test
+    fun proofsMatchTheProtocolsExample() {
+        // The same values as the example in the protocol document, so both sides can check.
+        val key = PairingMath.key("7K3QDXM92A", ByteArray(16) { it.toByte() }, 1000)
+        assertEquals("d8e2f7e2af0bc397963f6bcc700cae14810e7dbcf81c72e7568c6c86d228ddb4", hex(key))
+        val t = PairingMath.transcript("a".repeat(64), "b".repeat(64), ByteArray(16) { 1 }, ByteArray(16) { 2 })
+        assertEquals("35dc5bd7d40fe985c0fd78669d08dd4dcfd24617d4ff70d7fda83d763bc57137", hex(PairingMath.proof(key, "tv", t)))
+        assertEquals("4f2b4015f273bb59889c263096605b98313c468db03d6064dc027fdb2de85d38", hex(PairingMath.proof(key, "computer", t)))
+        // Another certificate in between gives another proof.
+        val other = PairingMath.transcript("c".repeat(64), "b".repeat(64), ByteArray(16) { 1 }, ByteArray(16) { 2 })
+        assertFalse(PairingMath.same(PairingMath.proof(key, "tv", t), PairingMath.proof(key, "tv", other)))
+    }
+
+    @Test
+    fun onlyLocalAddresses() {
+        assertTrue(PairingMath.isLocal("192.168.1.20"))
+        assertTrue(PairingMath.isLocal("10.0.0.5"))
+        assertTrue(PairingMath.isLocal("172.20.1.1"))
+        assertTrue(PairingMath.isLocal("169.254.3.4"))
+        assertFalse(PairingMath.isLocal("8.8.8.8"))
+        assertFalse(PairingMath.isLocal("172.32.0.1"))
+        assertFalse(PairingMath.isLocal("example.com"))
+        assertFalse(PairingMath.isLocal("192.168.1"))
+        assertEquals("192.168.1.20" to 52790, PairingMath.splitAddress(" 192.168.1.20 ", 52790))
+        assertEquals("192.168.1.20" to 52800, PairingMath.splitAddress("192.168.1.20:52800", 52790))
+        assertNull(PairingMath.splitAddress("8.8.8.8", 52790))
+        assertNull(PairingMath.splitAddress("192.168.1.20:", 52790))
+        assertNull(PairingMath.splitAddress("192.168.1.20:99999", 52790))
+    }
+}

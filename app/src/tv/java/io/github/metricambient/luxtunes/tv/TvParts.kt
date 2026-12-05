@@ -26,17 +26,21 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
@@ -47,6 +51,20 @@ import io.github.metricambient.luxtunes.data.Track
 import io.github.metricambient.luxtunes.ui.Lux
 import io.github.metricambient.luxtunes.ui.app
 import kotlinx.coroutines.delay
+
+// ---- Colors (the Material grey look) --------------------------------------------------------
+
+/** The few colors the TV screens use besides the theme's. */
+object TvColors {
+    val rail = Color(0xFF262626)          // the side bar
+    val chip = Color(0xFF4A4A4A)          // buttons and choices that are not focused
+    val row = Color(0xFF3B3B3B)           // settings rows
+    val track = Color(0xFF5F5F5F)         // the empty part of a progress bar
+    val second = Color(0xFFC4C4C4)        // second lines
+    val watched = Color(0xFF9E9E9E)       // names of episodes already watched
+    val focus = Color.White               // what has focus is white
+    val onFocus = Color.Black             // text on it
+}
 
 // ---- Pages ------------------------------------------------------------------------------------
 
@@ -61,6 +79,7 @@ sealed interface TvPage {
     data class Playlist(val id: String) : TvPage
     data object NowPlaying : TvPage
     data object Video : TvPage
+    data object Pair : TvPage
 }
 
 /** The pages opened so far; the last one shows. */
@@ -86,31 +105,42 @@ object TvFocus {
     val last = HashMap<String, String>()
 }
 
-/** One page's focus: on arrival, the item that had it last time (or the first item) gets it. */
-class PageFocus(val page: String, private val target: String?) {
+/**
+ * One page's focus. Its requester follows the item that had focus last, so `enter()` puts
+ * focus back there; on arrival that is the item from last time, or the first item.
+ */
+class PageFocus(val page: String, first: String?) {
     val requester = FocusRequester()
+    private var target by mutableStateOf(first)
 
     /** Put on each focusable item, with that item's key. */
     fun on(key: String): Modifier = if (key == target) Modifier.focusRequester(requester) else Modifier
 
     fun noteFocus(key: String) {
         TvFocus.last[page] = key
+        target = key
     }
+
+    /** Focus the item that had it last; false if it is not on screen. */
+    fun enter(): Boolean = runCatching { requester.requestFocus() }.isSuccess
 }
 
+/** `auto`: focus moves to the page when it appears (not when the side bar has it). */
 @Composable
-fun rememberPageFocus(page: String, keys: List<String>): PageFocus {
+fun rememberPageFocus(page: String, keys: List<String>, auto: Boolean = true): PageFocus {
     val focus = remember(page) { PageFocus(page, TvFocus.last[page]?.takeIf { it in keys } ?: keys.firstOrNull()) }
+    val autoAtStart = remember(page) { auto }
     LaunchedEffect(focus) {
+        if (!autoAtStart) return@LaunchedEffect
         delay(60)          // the item is laid out by now
-        runCatching { focus.requester.requestFocus() }
+        focus.enter()
     }
     return focus
 }
 
 /**
  * Anything you can move to with the D-pad and choose with OK. When focused it grows a little
- * and gets an accent outline, and it is drawn over its neighbors.
+ * and is drawn over its neighbors; `content` draws the rest of the focused look.
  */
 @Composable
 fun TvFocusable(
@@ -118,8 +148,9 @@ fun TvFocusable(
     modifier: Modifier = Modifier,
     focus: PageFocus? = null,
     key: String = "",
-    shape: Shape = RoundedCornerShape(10.dp),
+    shape: Shape = RoundedCornerShape(8.dp),
     grow: Float = 1.06f,
+    outline: Boolean = false,
     onFocused: () -> Unit = {},
     content: @Composable BoxScope.(focused: Boolean) -> Unit,
 ) {
@@ -137,22 +168,26 @@ fun TvFocusable(
             .zIndex(if (focused) 1f else 0f)
             .then(focus?.on(key) ?: Modifier)
             .graphicsLayer { scaleX = scale; scaleY = scale }
-            .then(if (focused) Modifier.border(3.dp, Lux.accent, shape) else Modifier)
+            .then(if (focused && outline) Modifier.border(3.dp, TvColors.focus, shape) else Modifier)
             .clip(shape)
             .clickable(interactionSource = source, indication = null, onClick = onClick),
     ) { content(focused) }
 }
 
-/** A button: the accent when focused. */
+/** A rounded button: white when focused, `chosen` (the accent's place) or grey otherwise. */
 @Composable
-fun TvButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, focus: PageFocus? = null, key: String = text) {
-    TvFocusable(onClick, modifier, focus, key, shape = RoundedCornerShape(50)) { focused ->
+fun TvButton(
+    text: String, onClick: () -> Unit, modifier: Modifier = Modifier, focus: PageFocus? = null, key: String = text,
+    chosen: Boolean = false, small: Boolean = false, onFocused: () -> Unit = {},
+) {
+    TvFocusable(onClick, modifier, focus, key, shape = RoundedCornerShape(50), onFocused = onFocused) { focused ->
         Text(
-            text, fontSize = 18.sp, fontWeight = FontWeight.Medium,
-            color = if (focused) Lux.background else Lux.text,
+            text, fontSize = if (small) 14.sp else 15.sp, maxLines = 1,
+            fontWeight = if (focused || chosen) FontWeight.Bold else FontWeight.Normal,
+            color = if (focused) TvColors.onFocus else if (chosen) Lux.background else Color.White,
             modifier = Modifier
-                .background(if (focused) Lux.accent else Lux.raised)
-                .padding(horizontal = 24.dp, vertical = 10.dp),
+                .background(if (focused) TvColors.focus else if (chosen) Color(0xFFDADADA) else TvColors.chip)
+                .padding(horizontal = if (small) 17.dp else 24.dp, vertical = if (small) 7.dp else 10.dp),
         )
     }
 }
@@ -180,6 +215,9 @@ fun progressOf(repo: Repository, t: Track): Float? {
     return (place.toFloat() / t.totalTime).takeIf { it > 0.01f && it < 0.99f }
 }
 
+/** Played to the end, or played before. */
+fun watched(t: Track): Boolean = t.playCount > 0
+
 /** Never played or started. */
 fun unwatched(repo: Repository, t: Track): Boolean =
     t.playCount == 0 && t.id !in HeardThisSession && progressOf(repo, t) == null
@@ -187,27 +225,28 @@ fun unwatched(repo: Repository, t: Track): Boolean =
 /** The accent dot of an item not watched yet. */
 @Composable
 fun UnwatchedDot(modifier: Modifier = Modifier) {
-    Box(modifier.size(12.dp).clip(CircleShape).background(Lux.accent))
+    Box(modifier.size(8.dp).clip(CircleShape).background(Lux.accent))
 }
 
 /** A thin bar showing how far in you are. */
 @Composable
-fun ProgressLine(fraction: Float, modifier: Modifier = Modifier) {
-    Box(modifier.fillMaxWidth().height(5.dp).background(Lux.track)) {
-        Box(Modifier.fillMaxHeight().fillMaxWidth(fraction.coerceIn(0f, 1f)).background(Lux.accent))
+fun ProgressLine(fraction: Float, modifier: Modifier = Modifier, color: Color = Lux.accent, empty: Color = TvColors.track) {
+    Box(modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(empty)) {
+        Box(Modifier.fillMaxHeight().fillMaxWidth(fraction.coerceIn(0f, 1f)).background(color))
     }
 }
 
-/** A cover with a name under it, for grids. */
+/** A cover with a name (and a second line) under it, for grids. Round for artists. */
 @Composable
 fun TvCard(
     title: String, subtitle: String?, art: Track?, onClick: () -> Unit,
-    focus: PageFocus, key: String, modifier: Modifier = Modifier, marks: Track? = null,
+    focus: PageFocus, key: String, modifier: Modifier = Modifier, marks: Track? = null, round: Boolean = false,
 ) {
+    val shape = if (round) CircleShape else RoundedCornerShape(8.dp)
     Column(modifier) {
-        TvFocusable(onClick, Modifier.fillMaxWidth(), focus, key) {
+        TvFocusable(onClick, Modifier.fillMaxWidth(), focus, key, shape = shape, outline = true) {
             Box(Modifier.fillMaxWidth()) {
-                TvArt(art, Modifier.fillMaxWidth().aspectRatio(1f))
+                TvArt(art, Modifier.fillMaxWidth().aspectRatio(1f).clip(shape))
                 if (marks != null) {
                     val repo = app().repository
                     repo.placesChanged.collectAsState().value      // redraw when a place changes
@@ -216,7 +255,8 @@ fun TvCard(
                 }
             }
         }
-        Text(title, color = Lux.text, fontSize = 16.sp, maxLines = 1, modifier = Modifier.padding(top = 8.dp))
-        if (subtitle != null) Text(subtitle, color = Lux.dim, fontSize = 14.sp, maxLines = 1)
+        Text(title, color = Color.White, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 8.dp))
+        if (subtitle != null) Text(subtitle, color = TvColors.second, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }

@@ -6,6 +6,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.lifecycle.lifecycleScope
 import io.github.metricambient.luxtunes.LuxTunesApp
+import io.github.metricambient.luxtunes.data.ThemeStyle
+import io.github.metricambient.luxtunes.tv.streaming.TvPairing
 import io.github.metricambient.luxtunes.ui.LuxTheme
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -17,6 +19,9 @@ class TvActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // The TV has one look: Material grey.
+        app.prefs.update { if (it.themeStyle == ThemeStyle.MATERIAL) it else it.copy(themeStyle = ThemeStyle.MATERIAL) }
+        TvPairing.load(applicationContext)
         // The library the screens show.
         if (app.repository.source == null) app.repository.source = DemoLibrary(applicationContext)
         // The screen stays on while something plays.
