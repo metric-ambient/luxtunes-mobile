@@ -33,7 +33,11 @@ import kotlinx.coroutines.withContext
 private val scope = MainScope()
 
 /** A Radio Mix from this song (or its album or artist: `kind`), made from the TV's library, played at once. */
-fun startTvRadio(app: LuxTunesApp, nav: TvNav, context: Context, seed: Track, kind: String = "song") {
+fun startTvRadio(app: LuxTunesApp, nav: TvNav, context: Context, seed: Track, kind: String = "song") =
+    playRadio(app, context, seed, kind) { nav.go(TvPage.NowPlaying) }
+
+/** A Radio Mix made and played (also for a phone remote); `then` runs once it plays. */
+fun playRadio(app: LuxTunesApp, context: Context, seed: Track, kind: String, then: () -> Unit = {}) {
     val items = app.repository.source?.items?.value.orEmpty()
     scope.launch {
         val tracks = withContext(Dispatchers.Default) {
@@ -49,7 +53,7 @@ fun startTvRadio(app: LuxTunesApp, nav: TvNav, context: Context, seed: Track, ki
         }
         val playing = app.player.state.value.currentId
         if (playing != null && tracks.any { it.id == playing }) app.player.replaceAround(tracks) else app.player.play(tracks)
-        nav.go(TvPage.NowPlaying)
+        then()
     }
 }
 

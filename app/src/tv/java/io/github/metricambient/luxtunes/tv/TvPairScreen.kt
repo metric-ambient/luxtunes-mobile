@@ -29,7 +29,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.github.metricambient.luxtunes.tv.streaming.PairingMath
+import io.github.metricambient.luxtunes.pairing.PairingMath
 import io.github.metricambient.luxtunes.tv.streaming.TvPairing
 import kotlinx.coroutines.launch
 

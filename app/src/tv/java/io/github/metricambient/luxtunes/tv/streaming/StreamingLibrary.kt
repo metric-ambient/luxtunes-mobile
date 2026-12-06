@@ -73,6 +73,8 @@ class StreamingLibrary(context: Context, val computer: PairedComputer) : Library
         data object Ready : Status
         data object Unreachable : Status
         data object Forgotten : Status
+        /** Playing stopped because the computer stopped answering (LuxTunes closed, or the computer asleep or away). */
+        data object Stopped : Status
         data class Failed(val why: String) : Status
     }
 
@@ -127,6 +129,19 @@ class StreamingLibrary(context: Context, val computer: PairedComputer) : Library
                 } catch (e: Exception) {
                     _status.value = failure(e)
                 }
+            }
+        }
+    }
+
+    /** Playing stopped on an error: if the computer no longer answers, say so. */
+    fun lost() {
+        scope.launch {
+            try {
+                if (get("$base/hello").first == 403) _status.value = Status.Forgotten
+            } catch (e: SSLException) {
+                _status.value = Status.Forgotten
+            } catch (e: IOException) {
+                _status.value = Status.Stopped
             }
         }
     }
@@ -190,6 +205,19 @@ class StreamingLibrary(context: Context, val computer: PairedComputer) : Library
     }
 
     override fun track(id: String): Track? = byId[id]
+
+    /** The library as the computer last sent it (its JSON, with its version), for a phone remote. */
+    fun libraryText(): String? = runCatching { cacheFile.takeIf { it.isFile }?.readText() }.getOrNull()
+
+    /** The version of the library on hand. */
+    val libraryVersion: String? get() = version
+
+    /** An item's art as bytes (fetched from the computer if it is not kept yet), for a phone remote. */
+    suspend fun artBytes(id: String, size: Int): ByteArray? {
+        val t = track(id) ?: return null
+        if (!hasArt(t)) return null
+        return artFile(id, if (size > 256) 512 else 256)?.let { runCatching { it.readBytes() }.getOrNull() }
+    }
 
     private fun itemUrl(kind: String, id: String) = "$base/$kind/" + URLEncoder.encode(id, "UTF-8")
 

@@ -69,6 +69,7 @@ import io.github.metricambient.luxtunes.data.StorageChoice
 import io.github.metricambient.luxtunes.data.Updater
 import io.github.metricambient.luxtunes.data.WifiSync
 import androidx.compose.material.icons.filled.Wifi
+import androidx.compose.material.icons.filled.Tv
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -107,7 +108,7 @@ fun SettingsScreen(nav: NavHostController) {
     val context = LocalContext.current
     val library by app.repository.state.collectAsState()
     val settings by app.prefs.settings.collectAsState()
-    // Nine rows, so the list fits a normal phone without scrolling (it scrolls if it has to).
+    // Ten rows; the list scrolls on a small phone.
     LazyColumn(Modifier.fillMaxSize()) {
         item { ScreenTitle(nav, "Settings") }
         item { SettingRow(Icons.Filled.GraphicEq, "Sound", "Equalizer, crossfade, speed, ReplayGain") { nav.go(Routes.SETTINGS_SOUND) } }
@@ -126,6 +127,9 @@ fun SettingsScreen(nav: NavHostController) {
                 Icons.Filled.Wifi, "Wi-Fi Sync",
                 if (!wifi.on) "Off" else "On · " + plural(wifi.computers.size, "paired computer"),
             ) { nav.go(Routes.SETTINGS_WIFI) }
+        }
+        item {
+            SettingRow(Icons.Filled.Tv, "Connect to TV", "Control LuxTunes on a TV from this phone") { nav.go(Routes.SETTINGS_TV) }
         }
         item {
             SettingRow(Icons.Filled.Sync, "Rescan Device", "Look for a new sync from LuxTunes now") {

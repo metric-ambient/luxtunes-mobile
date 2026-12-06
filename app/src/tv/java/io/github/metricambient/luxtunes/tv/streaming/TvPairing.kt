@@ -4,9 +4,13 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.os.Build
 import android.provider.Settings
-import android.security.keystore.KeyGenParameterSpec
-import android.security.keystore.KeyProperties
 import android.util.Base64
+import io.github.metricambient.luxtunes.pairing.DeviceIdentity
+import io.github.metricambient.luxtunes.pairing.PairingMath
+import io.github.metricambient.luxtunes.pairing.PinnedTrust
+import io.github.metricambient.luxtunes.pairing.SeenTrust
+import io.github.metricambient.luxtunes.pairing.Tls13
+import io.github.metricambient.luxtunes.pairing.pemOf
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -17,29 +21,12 @@ import okhttp3.OkHttpClient
 import okhttp3.TlsVersion
 import org.json.JSONObject
 import java.io.IOException
-import java.math.BigInteger
 import java.net.Inet4Address
-import java.net.InetAddress
-import java.net.Socket
 import java.net.URL
-import java.security.KeyPairGenerator
-import java.security.KeyStore
-import java.security.Principal
-import java.security.PrivateKey
 import java.security.SecureRandom
-import java.security.cert.CertificateException
-import java.security.cert.X509Certificate
-import java.security.spec.ECGenParameterSpec
-import java.util.Date
 import java.util.concurrent.TimeUnit
 import javax.net.ssl.HttpsURLConnection
-import javax.net.ssl.SSLContext
-import javax.net.ssl.SSLEngine
-import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
-import javax.net.ssl.X509ExtendedKeyManager
-import javax.net.ssl.X509TrustManager
-import javax.security.auth.x500.X500Principal
 
 /** The computer this TV is paired with. */
 data class PairedComputer(val name: String, val address: String, val port: Int, val fingerprint: String) {
@@ -60,8 +47,9 @@ data class PairedComputer(val name: String, val address: String, val port: Int, 
  */
 object TvPairing {
     private const val PREFS = "tv_streaming"
-    private const val KEY_ALIAS = "luxtunes-tv"
-    private const val DAY_MS = 24L * 60 * 60 * 1000
+
+    /** The TV's key and certificate (the phone remote uses the same). */
+    val identity = DeviceIdentity("luxtunes-tv", "CN=LuxTunes TV")
     private const val TIMEOUT_MS = 10_000
 
     private lateinit var appContext: Context
@@ -101,12 +89,14 @@ object TvPairing {
     val supported: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
 
     /** The first three parts of the TV's own address ("192.168.1."), to start the address with. */
-    fun addressStart(context: Context): String = runCatching {
+    fun addressStart(context: Context): String = ownAddress(context)?.substringBeforeLast('.')?.plus(".") ?: ""
+
+    /** The TV's own address on the home network ("192.168.1.37"), from its settings; null if it has none. */
+    fun ownAddress(context: Context): String? = runCatching {
         val cm = context.getSystemService(ConnectivityManager::class.java)
         val links = cm.getLinkProperties(cm.activeNetwork)
-        val mine = links?.linkAddresses?.map { it.address }?.firstOrNull { it is Inet4Address && PairingMath.isLocal(it.hostAddress ?: "") }
-        mine?.hostAddress?.substringBeforeLast('.')?.plus(".")
-    }.getOrNull() ?: ""
+        links?.linkAddresses?.map { it.address }?.firstOrNull { it is Inet4Address && PairingMath.isLocal(it.hostAddress ?: "") }?.hostAddress
+    }.getOrNull()
 
     /** How pairing ended. */
     sealed interface Result {
@@ -128,18 +118,19 @@ object TvPairing {
         val (host, streamingPort) = PairingMath.splitAddress(address, DEFAULT_PORT) ?: return@withContext Result.BadAddress
         val code = PairingMath.normalizeCode(typedCode) ?: return@withContext Result.WrongCode(null)
         try {
-            val key = ensureKey()
-            val mine = key.second
+            val mine = identity.certificate
             val fpTv = PairingMath.fingerprint(mine.encoded)
-            val seen = Seen()
-            val factory = tlsFactory(key.first, mine, seen)
+            // Pairing is where the TV learns the computer's certificate: any is taken here, and
+            // the proofs then show whether it really is the computer that showed the code.
+            val seen = SeenTrust()
+            val factory = Tls13(identity.context(seen).socketFactory)
             val nonceTv = ByteArray(16).also { SecureRandom().nextBytes(it) }
             val base = "https://$host:${streamingPort + 1}"
 
             val start = post(factory, "$base/tv/v1/pair/start", JSONObject()
                 .put("protocol", PairingMath.PROTOCOL)
                 .put("tv", JSONObject().put("id", tvId()).put("name", tvName()))
-                .put("certificate", pem(mine.encoded))
+                .put("certificate", pemOf(mine.encoded))
                 .put("nonce", b64(nonceTv)))
             when (start.first) {
                 200 -> {}
@@ -191,18 +182,8 @@ object TvPairing {
 
     /** HTTPS to the paired computer: TLS 1.3 with the TV's certificate, accepting only the computer's. */
     fun client(computer: PairedComputer): OkHttpClient {
-        val (key, mine) = ensureKey()
-        val trust = object : X509TrustManager {
-            override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) {
-                throw CertificateException("not used")
-            }
-            override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) {
-                val first = chain?.firstOrNull() ?: throw CertificateException("no certificate")
-                if (PairingMath.fingerprint(first.encoded) != computer.fingerprint) throw CertificateException("not the paired computer")
-            }
-            override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
-        }
-        val context = SSLContext.getInstance("TLS").apply { init(arrayOf(TvKey(key, mine)), arrayOf(trust), SecureRandom()) }
+        val trust = PinnedTrust(computer.fingerprint)
+        val context = identity.context(trust)
         return OkHttpClient.Builder()
             .sslSocketFactory(Tls13(context.socketFactory), trust)
             .hostnameVerifier { _, _ -> true }      // the certificate is checked by fingerprint
@@ -216,46 +197,7 @@ object TvPairing {
             .build()
     }
 
-    // ---- HTTPS with the TV's own certificate, accepting the computer's for pairing ----------
-
-    /** The certificate the computer showed on this pairing's connections. */
-    private class Seen {
-        @Volatile var fingerprint: String? = null
-    }
-
-    private fun tlsFactory(key: PrivateKey, mine: X509Certificate, seen: Seen): SSLSocketFactory {
-        // Pairing is where the TV learns the computer's certificate: any is taken here, and the
-        // proofs then show whether it really is the computer that showed the code.
-        val trust = object : X509TrustManager {
-            override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) {
-                throw CertificateException("not used")
-            }
-            override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) {
-                val first = chain?.firstOrNull() ?: throw CertificateException("no certificate")
-                val fp = PairingMath.fingerprint(first.encoded)
-                val before = seen.fingerprint
-                if (before != null && before != fp) throw CertificateException("another certificate")
-                seen.fingerprint = fp
-            }
-            override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
-        }
-        val context = SSLContext.getInstance("TLS").apply { init(arrayOf(TvKey(key, mine)), arrayOf(trust), SecureRandom()) }
-        return Tls13(context.socketFactory)
-    }
-
-    /** Only TLS 1.3. */
-    private class Tls13(private val base: SSLSocketFactory) : SSLSocketFactory() {
-        private fun only13(s: Socket): Socket = s.also { (it as? SSLSocket)?.enabledProtocols = arrayOf("TLSv1.3") }
-        override fun getDefaultCipherSuites(): Array<String> = base.defaultCipherSuites
-        override fun getSupportedCipherSuites(): Array<String> = base.supportedCipherSuites
-        override fun createSocket(s: Socket?, host: String?, port: Int, autoClose: Boolean): Socket = only13(base.createSocket(s, host, port, autoClose))
-        override fun createSocket(host: String?, port: Int): Socket = only13(base.createSocket(host, port))
-        override fun createSocket(host: String?, port: Int, localHost: InetAddress?, localPort: Int): Socket =
-            only13(base.createSocket(host, port, localHost, localPort))
-        override fun createSocket(host: InetAddress?, port: Int): Socket = only13(base.createSocket(host, port))
-        override fun createSocket(address: InetAddress?, port: Int, localAddress: InetAddress?, localPort: Int): Socket =
-            only13(base.createSocket(address, port, localAddress, localPort))
-    }
+    // ---- HTTPS with the TV's own certificate ---------------------------------------------
 
     /** POST `body`; the answer's status and JSON body (empty when it has none). */
     private fun post(factory: SSLSocketFactory, url: String, body: JSONObject): Pair<Int, JSONObject> {
@@ -291,45 +233,6 @@ object TvPairing {
         return out.toByteArray()
     }
 
-    // ---- The TV's key (Android's key storage) -------------------------------------------
-
-    private fun keyStore(): KeyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-
-    /** The TV's key and certificate, made the first time (EC P-256, valid about ten years). */
-    @Synchronized
-    private fun ensureKey(): Pair<PrivateKey, X509Certificate> {
-        val ks = keyStore()
-        val key = ks.getKey(KEY_ALIAS, null) as? PrivateKey
-        val cert = ks.getCertificate(KEY_ALIAS) as? X509Certificate
-        if (key != null && cert != null) return key to cert
-        val now = System.currentTimeMillis()
-        val spec = KeyGenParameterSpec.Builder(KEY_ALIAS, KeyProperties.PURPOSE_SIGN)
-            .setAlgorithmParameterSpec(ECGenParameterSpec("secp256r1"))
-            .setDigests(KeyProperties.DIGEST_NONE, KeyProperties.DIGEST_SHA256, KeyProperties.DIGEST_SHA384, KeyProperties.DIGEST_SHA512)
-            .setCertificateSubject(X500Principal("CN=LuxTunes TV"))
-            .setCertificateSerialNumber(BigInteger(63, SecureRandom()).add(BigInteger.ONE))
-            .setCertificateNotBefore(Date(now - DAY_MS))
-            .setCertificateNotAfter(Date(now + 3650 * DAY_MS))
-            .build()
-        KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_EC, "AndroidKeyStore").apply {
-            initialize(spec)
-            generateKeyPair()
-        }
-        val again = keyStore()
-        return (again.getKey(KEY_ALIAS, null) as PrivateKey) to (again.getCertificate(KEY_ALIAS) as X509Certificate)
-    }
-
-    /** Shows the TV's certificate when the computer asks for it (the key never leaves the key storage). */
-    private class TvKey(private val key: PrivateKey, private val certificate: X509Certificate) : X509ExtendedKeyManager() {
-        override fun chooseClientAlias(keyType: Array<out String>?, issuers: Array<out Principal>?, socket: Socket?) = KEY_ALIAS
-        override fun chooseEngineClientAlias(keyType: Array<out String>?, issuers: Array<out Principal>?, engine: SSLEngine?) = KEY_ALIAS
-        override fun getClientAliases(keyType: String?, issuers: Array<out Principal>?) = arrayOf(KEY_ALIAS)
-        override fun getCertificateChain(alias: String?) = arrayOf(certificate)
-        override fun getPrivateKey(alias: String?) = key
-        override fun chooseServerAlias(keyType: String?, issuers: Array<out Principal>?, socket: Socket?): String? = null
-        override fun getServerAliases(keyType: String?, issuers: Array<out Principal>?): Array<String>? = null
-    }
-
     // ---- Who the TV is ---------------------------------------------------------------------
 
     /** A random identifier made once and kept: not tied to the TV or the person. */
@@ -345,10 +248,6 @@ object TvPairing {
     private fun tvName(): String =
         runCatching { Settings.Global.getString(appContext.contentResolver, Settings.Global.DEVICE_NAME) }.getOrNull()
             ?.trim()?.take(60)?.ifEmpty { null } ?: Build.MODEL.orEmpty().take(60).ifEmpty { "TV" }
-
-    private fun pem(der: ByteArray): String =
-        "-----BEGIN CERTIFICATE-----\n" + java.util.Base64.getEncoder().encodeToString(der).chunked(64).joinToString("\n") +
-            "\n-----END CERTIFICATE-----\n"
 
     private fun b64(b: ByteArray): String = Base64.encodeToString(b, Base64.NO_WRAP)
     private fun unb64(s: String): ByteArray = Base64.decode(s, Base64.DEFAULT)

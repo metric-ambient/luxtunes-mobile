@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
@@ -23,6 +24,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
@@ -54,6 +57,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
@@ -101,8 +106,12 @@ import io.github.metricambient.luxtunes.ui.formatLength
 import io.github.metricambient.luxtunes.ui.formatTime
 import io.github.metricambient.luxtunes.ui.plural
 import io.github.metricambient.luxtunes.tv.streaming.StreamingLibrary
+import io.github.metricambient.luxtunes.pairing.PairingMath
+import io.github.metricambient.luxtunes.tv.remote.RemoteServer
 import io.github.metricambient.luxtunes.tv.streaming.TvPairing
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.withContext
 
@@ -134,7 +143,7 @@ fun TvRoot() {
         }
     }
     BackHandler(enabled = nav.stack.size > 1) { nav.back() }
-    CompositionLocalProvider(LocalBringIntoViewSpec provides CalmScrolling) {
+    CompositionLocalProvider(LocalBringIntoViewSpec provides rememberCalmScrolling()) {
         Box(
             Modifier
                 .fillMaxSize()
@@ -162,6 +171,10 @@ fun TvRoot() {
                 }
             }
             (source as? StreamingLibrary)?.let { StreamingStatus(nav, it, empty = items.isEmpty()) }
+        // Playing stopped on an error: find out whether the computer still answers.
+        PhonePairing()
+        val failed = app.player.state.collectAsState().value.failed
+        LaunchedEffect(failed) { if (failed) (source as? StreamingLibrary)?.lost() }
         }
     }
     UpdateDialogs()
@@ -170,6 +183,7 @@ fun TvRoot() {
 /** Loading the library, or the computer cannot be reached, or no longer knows this TV. */
 @Composable
 private fun StreamingStatus(nav: TvNav, library: StreamingLibrary, empty: Boolean) {
+    val app = app()
     val status by library.status.collectAsState()
     var dismissed by remember(status) { mutableStateOf(false) }
     val name = library.computer.name
@@ -186,6 +200,13 @@ private fun StreamingStatus(nav: TvNav, library: StreamingLibrary, empty: Boolea
             confirmButton = { TextButton(onClick = { library.refresh() }) { Text("Try Again") } },
             dismissButton = { TextButton(onClick = { dismissed = true; nav.go(TvPage.Pair) }) { Text("Choose Another Computer") } },
         )
+        StreamingLibrary.Status.Stopped -> if (!dismissed) AlertDialog(
+            onDismissRequest = { dismissed = true },
+            title = { Text("“$name” stopped answering.") },
+            text = { Text("The music stopped because LuxTunes on that computer was closed, or the computer is asleep or off the network. Open LuxTunes on it, then choose Try Again.") },
+            confirmButton = { TextButton(onClick = { library.refresh(); app.player.retry() }) { Text("Try Again") } },
+            dismissButton = { TextButton(onClick = { dismissed = true }) { Text("Close") } },
+        )
         StreamingLibrary.Status.Forgotten -> if (!dismissed) AlertDialog(
             onDismissRequest = { dismissed = true },
             title = { Text("“$name” no longer knows this TV.") },
@@ -201,6 +222,47 @@ private fun StreamingStatus(nav: TvNav, library: StreamingLibrary, empty: Boolea
             dismissButton = { TextButton(onClick = { dismissed = true }) { Text("Close") } },
         )
         StreamingLibrary.Status.Ready -> {}
+    }
+}
+
+/** A phone asking to pair: the code to type on it, and "Remember this phone". */
+@Composable
+private fun PhonePairing() {
+    val ask by RemoteServer.ask.collectAsState()
+    val keep by RemoteServer.rememberNext.collectAsState()
+    val a = ask ?: return
+    Dialog(onDismissRequest = { RemoteServer.cancelAsk() }) {
+        val focus = rememberPageFocus("PhonePair:${a.code}", listOf("remember", "cancel"))
+        Column(
+            Modifier.width(460.dp).background(TvColors.row, RoundedCornerShape(14.dp)).padding(26.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text("Pair “${a.phone}”", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 2,
+                overflow = TextOverflow.Ellipsis)
+            Text("Enter this code on the phone:", color = TvColors.second, fontSize = 15.sp)
+            Text(PairingMath.showCode(a.code), color = Color.White, fontSize = 40.sp, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
+            TvFocusable({ RemoteServer.rememberNext.value = !keep }, Modifier.fillMaxWidth(), focus, "remember",
+                shape = RoundedCornerShape(10.dp), grow = 1.02f) { focused ->
+                Row(
+                    Modifier.fillMaxWidth().background(if (focused) TvColors.focus else Color.Transparent).padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        Modifier.size(22.dp).clip(RoundedCornerShape(4.dp))
+                            .background(if (keep) Lux.accent else Color.Transparent)
+                            .border(2.dp, if (focused) Color.Black else Color.White, RoundedCornerShape(4.dp)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (keep) Icon(Icons.Filled.Check, null, tint = Lux.onAccent, modifier = Modifier.size(18.dp))
+                    }
+                    Column(Modifier.padding(start = 14.dp)) {
+                        Text("Remember this phone", fontSize = 16.sp, color = if (focused) TvColors.onFocus else Color.White)
+                        Text("It can connect again without a code", fontSize = 12.sp, color = if (focused) Color.DarkGray else TvColors.second)
+                    }
+                }
+            }
+            Row(Modifier.padding(top = 4.dp)) { TvButton("Cancel", { RemoteServer.cancelAsk() }, focus = focus, key = "cancel") }
+        }
     }
 }
 
@@ -392,27 +454,27 @@ private fun SectionContent(nav: TvNav, lib: TvLibrary, section: Section, entry: 
             Section.MUSIC -> MusicSection(nav, lib, entry, autoFocus)
             Section.MOVIES -> {
                 val focus = sectionFocus("Movies", lib.movies.map { it.id }, entry, autoFocus)
-                CoverGrid(lib.movies, { it.id }, "No movies yet. Add them in LuxTunes on the computer.") { t ->
+                CoverGrid(focus, lib.movies, { it.id }, "No movies yet. Add them in LuxTunes on the computer.") { t ->
                     TvCard(t.displayName, t.year.takeIf { it > 0 }?.toString(), t, { nav.go(TvPage.Item(t.id, null)) },
                         focus, t.id, marks = t)
                 }
             }
             Section.SHOWS -> {
                 val focus = sectionFocus("Shows", lib.shows.map { it.name }, entry, autoFocus)
-                CoverGrid(lib.shows, { it.name }, "No TV shows yet.") { show ->
+                CoverGrid(focus, lib.shows, { it.name }, "No TV shows yet.") { show ->
                     TvCard(show.name, plural(show.seasons.size, "season"), show.seasons.first().first,
                         { nav.go(TvPage.Show(show.name)) }, focus, show.name)
                 }
             }
             Section.PODCASTS -> {
                 val focus = sectionFocus("Podcasts", lib.podcasts.map { it.key }, entry, autoFocus)
-                CoverGrid(lib.podcasts, { it.key }, "No podcasts yet.") { a ->
+                CoverGrid(focus, lib.podcasts, { it.key }, "No podcasts yet.") { a ->
                     TvCard(a.name, a.artist, a.first, { nav.go(TvPage.Album(a.key)) }, focus, a.key)
                 }
             }
             Section.BOOKS -> {
                 val focus = sectionFocus("Books", lib.audiobooks.map { it.key }, entry, autoFocus)
-                CoverGrid(lib.audiobooks, { it.key }, "No audiobooks yet.") { a ->
+                CoverGrid(focus, lib.audiobooks, { it.key }, "No audiobooks yet.") { a ->
                     TvCard(a.name, a.artist, a.first, { nav.go(TvPage.Album(a.key)) }, focus, a.key)
                 }
             }
@@ -457,11 +519,11 @@ private fun MusicSection(nav: TvNav, lib: TvLibrary, entry: SectionEntry, autoFo
         holder.SaveableStateProvider(view) {
             when (view) {
                 "Playlists" -> PlaylistGrid(nav, null, folders, playlists, focus)
-                "Artists" -> CoverGrid(lib.artists, { it.first }, "No artists yet.") { (artist, albums) ->
+                "Artists" -> CoverGrid(focus, lib.artists, { it.first }, "No artists yet.") { (artist, albums) ->
                     TvCard(artist, plural(albums.size, "album"), albums.first().cover, { nav.go(TvPage.Artist(artist)) },
                         focus, artist, round = true)
                 }
-                else -> CoverGrid(lib.albums, { it.key }, "No music yet.") { a ->
+                else -> CoverGrid(focus, lib.albums, { it.key }, "No music yet.") { a ->
                     TvCard(a.name, a.artist, a.cover, { nav.go(TvPage.Album(a.key)) }, focus, a.key)
                 }
             }
@@ -469,19 +531,69 @@ private fun MusicSection(nav: TvNav, lib: TvLibrary, entry: SectionEntry, autoFo
     }
 }
 
-/** Covers in rows of five; a sentence instead when there is nothing. */
+private const val COLUMNS = 5
+
+/**
+ * Covers in rows of five; a sentence instead when there is nothing. Up and Down keep the column:
+ * a row not on screen yet is scrolled in first, so focus does not settle on the first cover
+ * that appears in it.
+ */
 @Composable
-private fun <T> CoverGrid(list: List<T>, key: (T) -> String, empty: String, card: @Composable (T) -> Unit) {
+private fun <T> CoverGrid(focus: PageFocus, list: List<T>, key: (T) -> String, empty: String, card: @Composable (T) -> Unit) {
     if (list.isEmpty()) {
         Text(empty, color = TvColors.second, fontSize = 16.sp, modifier = Modifier.padding(start = 36.dp, top = 27.dp))
         return
     }
+    val state = rememberLazyGridState()
+    val scope = rememberCoroutineScope()
+    val index = remember(list) { HashMap<String, Int>(list.size * 2).apply { list.forEachIndexed { i, t -> put(key(t), i) } } }
+    val moving = remember { arrayOfNulls<Job>(1) }
+    val heading = remember { intArrayOf(-1) }
+
+    suspend fun bring(to: Int) {
+        focus.noteFocus(key(list[to]))
+        // A cover already laid out is scrolled to by focus itself; one that is not, a row first.
+        val info = state.layoutInfo
+        if (info.visibleItemsInfo.none { it.index == to }) {
+            val row = (info.visibleItemsInfo.firstOrNull()?.size?.height ?: 0) + info.mainAxisItemSpacing
+            val first = info.visibleItemsInfo.firstOrNull()?.index ?: 0
+            if (row > 0) state.animateScrollBy(if (to >= first) row.toFloat() else -row.toFloat())
+        }
+        withFrameNanos { }
+        if (!focus.enter()) {
+            withFrameNanos { }
+            focus.enter()
+        }
+    }
+
     LazyVerticalGrid(
-        columns = GridCells.Fixed(5),
+        state = state,
+        columns = GridCells.Fixed(COLUMNS),
         contentPadding = PaddingValues(start = 36.dp, top = 20.dp, end = 30.dp, bottom = 27.dp),
         horizontalArrangement = Arrangement.spacedBy(24.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp),
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier
+            .fillMaxSize()
+            .onPreviewKeyEvent { e ->
+                if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                val step = when (e.key) {
+                    Key.DirectionDown -> COLUMNS
+                    Key.DirectionUp -> -COLUMNS
+                    else -> return@onPreviewKeyEvent false
+                }
+                val from = if (moving[0]?.isActive == true) heading[0]
+                    else TvFocus.last[focus.page]?.let { index[it] } ?: return@onPreviewKeyEvent false
+                var to = from + step
+                if (to < 0) return@onPreviewKeyEvent false           // up from the top row: what is above the grid
+                if (to > list.lastIndex) {
+                    if (from / COLUMNS == list.lastIndex / COLUMNS) return@onPreviewKeyEvent true
+                    to = list.lastIndex                             // a shorter last row: its last cover
+                }
+                heading[0] = to
+                moving[0]?.cancel()
+                moving[0] = scope.launch { bring(to) }
+                true
+            },
     ) {
         items(list, key = key) { card(it) }
     }
@@ -492,7 +604,7 @@ private fun PlaylistGrid(nav: TvNav, parent: String?, folders: List<SourceFolder
     val app = app()
     val tiles: List<Any> = folders.filter { it.parent == parent }.sortedBy { fold(it.name) } +
         playlists.filter { it.folder == parent }.sortedBy { fold(it.name) }
-    CoverGrid(tiles, { if (it is SourceFolder) "f:${it.id}" else "p:${(it as SourcePlaylist).id}" }, "No playlists here.") { tile ->
+    CoverGrid(focus, tiles, { if (it is SourceFolder) "f:${it.id}" else "p:${(it as SourcePlaylist).id}" }, "No playlists here.") { tile ->
         when (tile) {
             is SourceFolder -> {
                 val inside = folders.count { it.parent == tile.id } + playlists.count { it.folder == tile.id }
@@ -745,7 +857,7 @@ private fun ArtistPage(nav: TvNav, lib: TvLibrary, name: String) {
                 }
             }
         }
-        CoverGrid(albums, { it.key }, "No albums.") { a ->
+        CoverGrid(focus, albums, { it.key }, "No albums.") { a ->
             TvCard(a.name, a.first.year.takeIf { it > 0 }?.toString(), a.cover, { nav.go(TvPage.Album(a.key)) }, focus, a.key)
         }
     }
@@ -901,7 +1013,11 @@ private fun SettingsSection(nav: TvNav, entry: SectionEntry, autoFocus: Boolean)
     val computer by TvPairing.paired.collectAsState()
     var forgetting by remember { mutableStateOf(false) }
     var picking by remember { mutableStateOf(false) }
-    val focus = sectionFocus("Settings", listOf("pair", "accent", "updates", "about"), entry, autoFocus)
+    val focus = sectionFocus("Settings", listOf("pair", "remote", "phones", "accent", "updates", "about"), entry, autoFocus)
+    val remoteOn by RemoteServer.on.collectAsState()
+    val phones by RemoteServer.remembered.collectAsState()
+    val connected by RemoteServer.connected.collectAsState()
+    var phoneList by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<Pair<String, String>?>(null) }
     val accentName = ACCENTS.firstOrNull { it.second == settings.colors.accent }?.first ?: "Custom"
 
@@ -917,6 +1033,18 @@ private fun SettingsSection(nav: TvNav, entry: SectionEntry, autoFocus: Boolean)
                     else message = "Pair with a Computer" to "Pairing with a computer needs Android 10 or newer on this TV."
                 }
             }
+            val remoteLine = when {
+                !remoteOn -> "Let phones with LuxTunes control this TV"
+                connected.isNotEmpty() -> "Connected: " + connected.joinToString(", ")
+                else -> "On the phone: Settings → Connect to TV · this TV is at " + (TvPairing.ownAddress(context) ?: "an unknown address")
+            }
+            SettingRow("Phone Remote", remoteLine, if (remoteOn) "On" else "Off", focus, "remote") {
+                if (TvPairing.supported) RemoteServer.setOn(!remoteOn)
+                else message = "Phone Remote" to "The phone remote needs Android 10 or newer on this TV."
+            }
+            if (phones.isNotEmpty()) {
+                SettingRow("Remembered Phones", phones.joinToString(", ") { it.name }, null, focus, "phones") { phoneList = true }
+            }
             SettingRow("Accent Color", "Used for what is playing and what is chosen", accentName, focus, "accent") {
                 picking = true
             }
@@ -929,6 +1057,19 @@ private fun SettingsSection(nav: TvNav, entry: SectionEntry, autoFocus: Boolean)
                     "Version ${BuildConfigInfo.versionName(context)}"
             }
         }
+    }
+    if (phoneList) {
+        AlertDialog(
+            onDismissRequest = { phoneList = false },
+            title = { Text("Remembered Phones") },
+            text = { Text("These phones connect without a code. Forget one, and it has to pair again with a new code.") },
+            confirmButton = {
+                Column(horizontalAlignment = Alignment.End) {
+                    for (p in phones) TextButton(onClick = { RemoteServer.forget(p); if (phones.size <= 1) phoneList = false }) { Text("Forget “${p.name}”") }
+                    TextButton(onClick = { phoneList = false }) { Text("Done") }
+                }
+            },
+        )
     }
     val c = computer
     if (forgetting && c != null) {

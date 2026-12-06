@@ -1,4 +1,4 @@
-package io.github.metricambient.luxtunes.tv.streaming
+package io.github.metricambient.luxtunes.pairing
 
 import java.security.MessageDigest
 import javax.crypto.Mac
@@ -7,15 +7,17 @@ import javax.crypto.spec.PBEKeySpec
 import javax.crypto.spec.SecretKeySpec
 
 /**
- * The arithmetic of pairing with a one-time code (TV streaming protocol 1). Both sides prove
- * they know the code without sending it: each sends an HMAC over both certificates and both
- * nonces, keyed by a key made from the code.
+ * The arithmetic of pairing with a one-time code: a TV with LuxTunes on a computer (TV streaming
+ * protocol 1), and a phone with a TV (phone remote protocol 1). Both sides prove they know the
+ * code without sending it: each sends an HMAC over both certificates and both nonces, keyed by a
+ * key made from the code. The label keeps the two kinds of pairing apart.
  */
 object PairingMath {
     const val PROTOCOL = 1
     const val CODE_LENGTH = 10
     private const val ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"     // Crockford's Base32
-    private const val LABEL = "luxtunes-tv-pair-1"
+    const val TV_LABEL = "luxtunes-tv-pair-1"
+    const val REMOTE_LABEL = "luxtunes-remote-pair-1"
 
     /** The code as typed ("7k3qd-xm92a") -> "7K3QDXM92A"; null if it is not a whole code. */
     fun normalizeCode(typed: String): String? {
@@ -53,12 +55,20 @@ object PairingMath {
         return SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
     }
 
-    /** What both proofs cover: the label, both fingerprints, and both nonces. */
-    fun transcript(fpComputer: String, fpTv: String, nonceTv: ByteArray, nonceComputer: ByteArray): ByteArray =
-        LABEL.toByteArray(Charsets.US_ASCII) + fpComputer.toByteArray(Charsets.US_ASCII) +
+    /**
+     * What both proofs cover: the label, both fingerprints, and both nonces. The side that shows
+     * the code is the "computer" here (the computer, or the TV a phone pairs with), the side that
+     * types it the "tv" (the TV, or the phone).
+     */
+    fun transcript(fpComputer: String, fpTv: String, nonceTv: ByteArray, nonceComputer: ByteArray, label: String = TV_LABEL): ByteArray =
+        label.toByteArray(Charsets.US_ASCII) + fpComputer.toByteArray(Charsets.US_ASCII) +
             fpTv.toByteArray(Charsets.US_ASCII) + nonceTv + nonceComputer
 
-    /** "tv" or "computer"'s proof. */
+    /** A new code, as the side showing it makes it. */
+    fun newCode(random: java.security.SecureRandom = java.security.SecureRandom()): String =
+        (1..CODE_LENGTH).map { ALPHABET[random.nextInt(ALPHABET.length)] }.joinToString("")
+
+    /** A role's proof: "tv" (the side that typed the code) or "computer" (the side that showed it). */
     fun proof(key: ByteArray, role: String, transcript: ByteArray): ByteArray {
         val mac = Mac.getInstance("HmacSHA256")
         mac.init(SecretKeySpec(key, "HmacSHA256"))

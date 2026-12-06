@@ -1,4 +1,4 @@
-package io.github.metricambient.luxtunes.tv.streaming
+package io.github.metricambient.luxtunes.pairing
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -45,6 +45,17 @@ class PairingMathTest {
         // Another certificate in between gives another proof.
         val other = PairingMath.transcript("c".repeat(64), "b".repeat(64), ByteArray(16) { 1 }, ByteArray(16) { 2 })
         assertFalse(PairingMath.same(PairingMath.proof(key, "tv", t), PairingMath.proof(key, "tv", other)))
+    }
+
+    @Test
+    fun remotePairingIsKeptApart() {
+        // The same code, certificates, and nonces give another proof for a phone pairing with a TV.
+        val key = PairingMath.key("7K3QDXM92A", ByteArray(16) { it.toByte() }, 1000)
+        val tv = PairingMath.transcript("a".repeat(64), "b".repeat(64), ByteArray(16) { 1 }, ByteArray(16) { 2 })
+        val remote = PairingMath.transcript("a".repeat(64), "b".repeat(64), ByteArray(16) { 1 }, ByteArray(16) { 2 }, PairingMath.REMOTE_LABEL)
+        assertFalse(PairingMath.same(PairingMath.proof(key, "tv", tv), PairingMath.proof(key, "tv", remote)))
+        // New codes are whole codes.
+        repeat(20) { assertEquals(PairingMath.newCode().let { PairingMath.normalizeCode(it) }?.length, 10) }
     }
 
     @Test

@@ -1,6 +1,7 @@
 package io.github.metricambient.luxtunes.ui
 
 import androidx.compose.runtime.collectAsState
+import io.github.metricambient.luxtunes.remote.TvRemote
 import io.github.metricambient.luxtunes.data.Repository
 import android.Manifest
 import android.content.Intent
@@ -74,7 +75,14 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        TvRemote.load(applicationContext)
         setContent { LuxTheme { Root() } }
+    }
+
+    override fun onDestroy() {
+        // Leaving the app (Back, or closing it): the TV connection ends; it never reconnects by itself.
+        if (isFinishing) TvRemote.disconnect()
+        super.onDestroy()
     }
 
     override fun onStart() {
@@ -108,6 +116,7 @@ object Routes {
     const val SETTINGS_LICENSES = "settings/licenses"
     const val SETTINGS_WIFI = "settings/wifi"
     const val SETTINGS_PODCASTS = "settings/podcasts"
+    const val SETTINGS_TV = "settings/tv"
     /** A paired computer's Wi-Fi sync screen (by its certificate's fingerprint). */
     fun wifiSync(fingerprint: String) = "wifi/$fingerprint"
     fun album(key: String) = "album/${Uri.encode(key)}"
@@ -196,11 +205,18 @@ private fun Root() {
         BusyHost()
         WifiSyncDialogs()
         PodcastDialogs()
+        TvRemoteDialogs()
     }
 }
 
 @Composable
 private fun MainScreens() {
+    // Connected to a TV: the phone is its remote until Disconnect.
+    val tv = TvRemote.status.collectAsState().value
+    if (tv is TvRemote.Status.Connected) {
+        TvRemoteScreens(tv.tv)
+        return
+    }
     val nav = rememberNavController()
     val entry by nav.currentBackStackEntryAsState()
     val route = entry?.destination?.route
@@ -282,6 +298,7 @@ private fun MainScreens() {
                 screen(nav, Routes.SETTINGS_LICENSES) { LicensesScreen(nav) }
                 screen(nav, Routes.SETTINGS_WIFI) { WifiSettingsScreen(nav) }
                 screen(nav, Routes.SETTINGS_PODCASTS) { PodcastSettingsScreen(nav) }
+                screen(nav, Routes.SETTINGS_TV) { TvConnectScreen(nav) }
                 screen(nav, "wifi/{fp}", listOf(navArgument("fp") { type = NavType.StringType })) {
                     WifiComputerScreen(nav, it.arguments?.getString("fp").orEmpty())
                 }

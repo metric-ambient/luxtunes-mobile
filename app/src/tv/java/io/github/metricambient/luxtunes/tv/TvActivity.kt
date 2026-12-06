@@ -10,6 +10,7 @@ import androidx.activity.compose.setContent
 import androidx.lifecycle.lifecycleScope
 import io.github.metricambient.luxtunes.LuxTunesApp
 import io.github.metricambient.luxtunes.data.ThemeStyle
+import io.github.metricambient.luxtunes.tv.remote.RemoteServer
 import io.github.metricambient.luxtunes.tv.streaming.TvPairing
 import io.github.metricambient.luxtunes.ui.LuxTheme
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -28,6 +29,7 @@ class TvActivity : ComponentActivity() {
         app.prefs.update { if (it.themeStyle == ThemeStyle.MATERIAL) it else it.copy(themeStyle = ThemeStyle.MATERIAL) }
         TvPairing.load(applicationContext)
         TvSounds.load(applicationContext)
+        RemoteServer.load(applicationContext, app)
         // The library the screens show: the paired computer's, or the example library.
         TvSources.start(applicationContext, app.repository)
         // The screen stays on while something plays.
@@ -68,9 +70,11 @@ class TvActivity : ComponentActivity() {
         super.onStart()
         app.player.connect()
         TvSources.refresh()
+        RemoteServer.start()
     }
 
     override fun onStop() {
+        RemoteServer.stop()
         app.player.release()
         super.onStop()
     }

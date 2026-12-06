@@ -12,6 +12,10 @@ There are two apps, built from this one project:
   with a computer, it shows an example library. The phone app has none of the streaming
   code, and every build checks that.
 
+The phone can also be a remote for the TV app: Settings → **Connect to TV** browses the
+TV's library, chooses what plays, and adds to its queue. While connected, the phone's own
+screens step aside; no music comes to the phone, and nothing in either library changes.
+
 > **Disclaimer**
 >
 > LuxTunes was written entirely by Claude Opus 5.5.
@@ -118,6 +122,14 @@ certificate, the TV's key stays in Android's protected key storage, and the code
 the network. The protocol is in the LuxTunes repo
 ([docs/tv-streaming-protocol.md](https://github.com/metric-ambient/luxtunes/blob/main/docs/tv-streaming-protocol.md)).
 
+The phone remote works only when you choose Connect to TV, only with a TV you name by its
+address on your home network, and only while both apps are open; closing the phone app ends
+it, and it never reconnects by itself. The TV listens for phones only while its Settings →
+Phone Remote is on and the TV app is open, and answers only phones that paired with the code it
+shows. A phone kept with "Remember this phone" connects again without a code; any other phone
+is forgotten when it disconnects or goes quiet for two minutes. Neither side searches the
+network or announces itself.
+
 Radio Mix is worked out on the phone. The mix and your Radio Mix likes and dislikes are kept in
 the app's private storage (never the shared `LuxTunes` folder), and are never sent or synced.
 
@@ -152,6 +164,11 @@ A TV has no browser for downloads, so the APK goes on with a helper app:
 5. On the computer, turn on **TV Streaming** in LuxTunes (Preferences → Network) and choose
    **Pair a TV…**. On the TV, open Settings → **Pair with a Computer** and enter the address
    and the code it shows. The TV needs Android 10 or newer.
+
+To use a phone as the remote: on the TV, turn on Settings → **Phone Remote** (it shows the
+TV's address). On the phone, open Settings → **Connect to TV**, enter that address, choose
+**Pair**, and enter the code the TV shows. Tick **Remember this phone** on the TV to skip the
+code next time. Both need Android 10 or newer.
 
 Updates come from the TV app itself: Settings → **Check for Updates**. The first time,
 the TV asks you to allow LuxTunes to install apps.
@@ -194,10 +211,13 @@ The folder format is described in the LuxTunes repo
 ```
 app/src/main/java/io/github/metricambient/luxtunes/    shared by both apps
     data/       LuxTunes folder, library import, the app's database, changes.json
+    pairing/    pairing with a one-time code, and each device's own certificate
     playback/   playback service and the connection to it
+    remote/     the phone as a remote for the TV app
     ui/         the phone's screens (Compose)
 app/src/phone/  the phone app's own parts (its manifest)
-app/src/tv/     the TV app: its screens (tv/), its manifest, and its banner
+app/src/tv/     the TV app: its screens (tv/), streaming (tv/streaming/), the phone remote
+                (tv/remote/), its manifest, and its banner
 app/src/test/   unit tests (fake data only); app/src/testTv/ for the TV's
 scripts/check-phone-apk.sh   stops the build if TV code gets into the phone APK
 scripts/check_push.py        stops a commit or push of anything that is not a project file
