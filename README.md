@@ -14,7 +14,10 @@ There are two apps, built from this one project:
 
 The phone can also be a remote for the TV app: Settings → **Connect to TV** browses the
 TV's library, chooses what plays, and adds to its queue. While connected, the phone's own
-screens step aside; no music comes to the phone, and nothing in either library changes.
+screens step aside and no music comes to the phone. The only library changes are to playlists,
+made in LuxTunes on the computer through the TV: any phone can make playlists and add songs to
+them, and a phone the TV remembers can also rename and delete playlists and remove songs from
+them. The phone's own library does not change.
 
 > **Disclaimer**
 >
@@ -168,7 +171,7 @@ A TV has no browser for downloads, so the APK goes on with a helper app:
 To use a phone as the remote: on the TV, turn on Settings → **Phone Remote** (it shows the
 TV's address). On the phone, open Settings → **Connect to TV**, enter that address, choose
 **Pair**, and enter the code the TV shows. Tick **Remember this phone** on the TV to skip the
-code next time. Both need Android 10 or newer.
+code next time and to let that phone rename and delete playlists. Both need Android 10 or newer.
 
 Updates come from the TV app itself: Settings → **Check for Updates**. The first time,
 the TV asks you to allow LuxTunes to install apps.

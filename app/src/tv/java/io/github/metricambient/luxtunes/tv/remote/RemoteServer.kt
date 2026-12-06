@@ -104,7 +104,7 @@ object RemoteServer {
 
     @Volatile private var server: SSLServerSocket? = null
     private var watching: Job? = null
-    private val connections = Semaphore(8)
+    private val connections = Semaphore(16)
 
     fun load(context: Context, application: LuxTunesApp) {
         appContext = context.applicationContext
@@ -177,11 +177,16 @@ object RemoteServer {
     private fun accept(socket: SSLServerSocket) {
         while (!socket.isClosed) {
             val client = try { socket.accept() as SSLSocket } catch (e: IOException) { break }
-            if (!isLocal(client.inetAddress) || !connections.tryAcquire()) {
+            if (!isLocal(client.inetAddress)) {
                 runCatching { client.close() }
                 continue
             }
             thread(name = "Phone remote connection", isDaemon = true) {
+                // Too many at once: wait a little for one to finish, rather than turning it away.
+                if (!connections.tryAcquire(5, java.util.concurrent.TimeUnit.SECONDS)) {
+                    runCatching { client.close() }
+                    return@thread
+                }
                 try {
                     serve(client)
                 } catch (e: IOException) {
@@ -202,7 +207,7 @@ object RemoteServer {
         socket.soTimeout = 15_000
         socket.startHandshake()
         val fingerprint = PairingMath.fingerprint(socket.session.peerCertificates.first().encoded)
-        socket.soTimeout = 60_000
+        socket.soTimeout = 25_000        // (the queue's own requests wait up to 20 s for a change)
         val input = BufferedInputStream(socket.inputStream)
         val output = BufferedOutputStream(socket.outputStream)
         while (true) {
@@ -298,9 +303,10 @@ object RemoteServer {
             r.path == "/remote/v1/hello" -> Answer.json(200, hello())
             r.path == "/remote/v1/library" -> library(r.query["since"].orEmpty())
             r.path.startsWith("/remote/v1/art/") -> art(URLDecoder.decode(r.path.removePrefix("/remote/v1/art/"), "UTF-8"), r.query["size"]?.toIntOrNull() ?: 256)
-            r.path == "/remote/v1/state" -> Answer.json(200, waitForState(r.query["after"]?.toLongOrNull() ?: -1L))
+            r.path == "/remote/v1/state" -> Answer.json(200, waitForState(r.query["after"]?.toLongOrNull() ?: -1L)
+                .put("edits", phone.remembered && (TvSources.current.value as? StreamingLibrary)?.editsPlaylists == true))
             r.method == "POST" && r.path == "/remote/v1/command" ->
-                r.json()?.let { command(it); Answer.json(200, JSONObject().put("ok", true)) } ?: Answer.json(400, JSONObject().put("error", "unreadable"))
+                r.json()?.let { command(it, phone); Answer.json(200, JSONObject().put("ok", true)) } ?: Answer.json(400, JSONObject().put("error", "unreadable"))
             r.method == "POST" && r.path == "/remote/v1/bye" -> {
                 seen.remove(fingerprint)
                 if (!phone.remembered) guests.remove(fingerprint)
@@ -321,6 +327,7 @@ object RemoteServer {
         val library = TvSources.current.value as? StreamingLibrary
         return JSONObject().put("protocol", PairingMath.PROTOCOL).put("tv", tvName())
             .put("library", library?.libraryVersion ?: JSONObject.NULL)
+            .put("playlists", library?.makesPlaylists == true)
     }
 
     private fun library(since: String): Answer {
@@ -449,7 +456,9 @@ object RemoteServer {
             val position = app.player.position
             val now = SystemClock.elapsedRealtime()
             val expected = if (lastPlaying) lastPosition + (now - lastAt) else lastPosition
-            val key = listOf(st.currentId, st.isPlaying, st.shuffle, st.repeatMode, st.queueIndex, st.queue.size, st.queue.hashCode())
+            val lib = TvSources.current.value as? StreamingLibrary
+            val key = listOf(st.currentId, st.isPlaying, st.shuffle, st.repeatMode, st.queueIndex, st.queue.size, st.queue.hashCode(),
+                lib?.libraryVersion, lib?.playlists?.value?.hashCode())
             if (key != lastKey || abs(position - expected) > 2_000) {
                 val made = stateJson(position)
                 synchronized(lock) {
@@ -488,8 +497,14 @@ object RemoteServer {
             queue.put(JSONObject().put("id", id).put("name", t?.displayName.orEmpty()).put("artist", t?.artist.orEmpty())
                 .put("album", t?.album.orEmpty()).put("length", t?.totalTime ?: 0L))
         }
+        val library = TvSources.current.value as? StreamingLibrary
         return JSONObject()
             .put("tv", tvName())
+            .put("library", library?.libraryVersion ?: JSONObject.NULL)
+            .put("playlists", library?.makesPlaylists == true)
+            .put("playlists_here", JSONArray(library?.playlists?.value.orEmpty().map { p ->
+                JSONObject().put("id", p.id).put("name", p.name).put("smart", p.smart).put("count", p.trackIds.size)
+            }))
             .put("current", st.currentId ?: JSONObject.NULL)
             .put("playing", st.isPlaying)
             .put("shuffle", st.shuffle)
@@ -504,7 +519,11 @@ object RemoteServer {
 
     // ---- Commands -----------------------------------------------------------------------------
 
-    private fun command(c: JSONObject) {
+    /**
+     * Any phone may play, queue, make playlists, and add to plain ones; only a remembered phone
+     * may rename, delete, or take songs out of playlists.
+     */
+    private fun command(c: JSONObject, phone: Phone) {
         val ids = c.optJSONArray("ids")?.let { a -> (0 until a.length()).map { a.optString(it) } }.orEmpty()
         main.post {
             val player = app.player
@@ -523,9 +542,35 @@ object RemoteServer {
                 "queue" -> if (tracks.isNotEmpty()) player.addToQueue(tracks)
                 "queue_end" -> if (tracks.isNotEmpty()) player.addToEnd(tracks)
                 "radio" -> tracks.firstOrNull()?.let { playRadio(app, appContext, it, c.optString("kind").ifEmpty { "song" }) }
+                "playlist_new" -> (TvSources.current.value as? StreamingLibrary)?.takeIf { it.makesPlaylists }
+                    ?.newPlaylist(c.optString("name").trim().take(100).ifEmpty { "New Playlist" }, tracks.map { it.id })
+                "playlist_add" -> (TvSources.current.value as? StreamingLibrary)?.takeIf { it.makesPlaylists }?.let { lib ->
+                    val id = c.optString("playlist")
+                    if (lib.playlists.value.any { it.id == id && !it.smart }) lib.addToPlaylist(id, tracks.map { it.id })
+                }
+                "playlist_rename" -> editor(phone)?.let { lib ->
+                    val id = c.optString("playlist")
+                    val name = c.optString("name").trim().take(100)
+                    if (name.isNotEmpty() && lib.playlists.value.any { it.id == id }) lib.renamePlaylist(id, name)
+                }
+                "playlist_delete" -> editor(phone)?.let { lib ->
+                    val id = c.optString("playlist")
+                    if (lib.playlists.value.any { it.id == id }) lib.deletePlaylist(id)
+                }
+                "playlist_remove" -> editor(phone)?.let { lib ->
+                    val id = c.optString("playlist")
+                    val at = c.optInt("position", -1)
+                    val item = c.optString("item")
+                    val p = lib.playlists.value.firstOrNull { it.id == id && !it.smart }
+                    if (p != null && p.trackIds.getOrNull(at) == item) lib.removeFromPlaylist(id, at, item)
+                }
             }
         }
     }
+
+    /** The library, when this phone may edit its playlists and the computer takes the edits. */
+    private fun editor(phone: Phone): StreamingLibrary? =
+        if (!phone.remembered) null else (TvSources.current.value as? StreamingLibrary)?.takeIf { it.editsPlaylists }
 
     private val HEX64 = Regex("^[0-9a-f]{64}$")
 }

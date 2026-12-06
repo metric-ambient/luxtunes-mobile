@@ -21,10 +21,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -161,12 +164,12 @@ fun TvRoot() {
             pages.SaveableStateProvider(page.toString()) {
                 when (page) {
                     TvPage.Home -> HomePage(nav, lib)
-                    is TvPage.Album -> lib.album(page.key)?.let { AlbumPage(nav, it) } ?: Gone(nav)
-                    is TvPage.Artist -> ArtistPage(nav, lib, page.name)
+                    is TvPage.Album -> lib.album(page.key)?.let { WithRail(nav) { AlbumPage(nav, it) } } ?: Gone(nav)
+                    is TvPage.Artist -> WithRail(nav) { ArtistPage(nav, lib, page.name) }
                     is TvPage.Show -> lib.show(page.name)?.let { ShowPage(nav, it) } ?: Gone(nav)
                     is TvPage.Item -> app.repository.track(page.id)?.let { ItemPage(nav, lib, it, page.albumKey) } ?: Gone(nav)
-                    is TvPage.Folder -> FolderPage(nav, page.id)
-                    is TvPage.Playlist -> PlaylistPage(nav, page.id)
+                    is TvPage.Folder -> WithRail(nav) { FolderPage(nav, page.id) }
+                    is TvPage.Playlist -> WithRail(nav) { PlaylistPage(nav, page.id) }
                     TvPage.NowPlaying -> NowPlayingPage(nav, lib)
                     TvPage.Video -> VideoPage(nav)
                     TvPage.Pair -> PairPage(nav)
@@ -259,7 +262,7 @@ private fun PhonePairing() {
                     }
                     Column(Modifier.padding(start = 14.dp)) {
                         Text("Remember this phone", fontSize = 16.sp, color = if (focused) TvColors.onFocus else Color.White)
-                        Text("It can connect again without a code", fontSize = 12.sp, color = if (focused) Color.DarkGray else TvColors.second)
+                        Text("It can connect again without a code, and rename and delete playlists", fontSize = 12.sp, color = if (focused) Color.DarkGray else TvColors.second)
                     }
                 }
             }
@@ -310,7 +313,14 @@ private object TvBack {
 /** The section on screen: the side bar enters it with Right. */
 private class SectionEntry {
     var focus: PageFocus? = null
+    /** Back within the section first (true when it did something). */
+    var back: (() -> Boolean)? = null
     fun enter(): Boolean = focus?.enter() == true
+}
+
+/** Settings asked for from another page's side bar: the home page opens on it. */
+object TvHome {
+    var settings = false
 }
 
 @OptIn(ExperimentalComposeUiApi::class)
@@ -318,13 +328,20 @@ private class SectionEntry {
 private fun HomePage(nav: TvNav, lib: TvLibrary) {
     val app = app()
     val state by app.player.state.collectAsState()
+    // `section` shows: moving through the side bar shows each section on the way. `used` is the
+    // section last gone into (or chosen with OK); Now Playing from the side bar puts it back first,
+    // so Back from there returns to it, not to a section only passed on the way.
     var section by rememberSaveable { mutableStateOf(Section.MUSIC) }
+    var used by rememberSaveable { mutableStateOf(Section.MUSIC) }
     var railOpen by remember { mutableStateOf(false) }
-    // Moving through the side bar chooses each section on the way; Now Playing goes back to the
-    // section that was chosen when the side bar was entered, so Back returns there.
-    var entered by remember { mutableStateOf(section) }
-    // Entering the side bar lands on the chosen section and chooses nothing; moving in it chooses.
-    var justEntered by remember { mutableStateOf(false) }
+    // Settings chosen from another page's side bar.
+    LaunchedEffect(Unit) {
+        if (TvHome.settings) {
+            TvHome.settings = false
+            section = Section.SETTINGS
+            used = Section.SETTINGS
+        }
+    }
     val entry = remember { SectionEntry() }
     val railChosen = remember { FocusRequester() }
 
@@ -340,7 +357,10 @@ private fun HomePage(nav: TvNav, lib: TvLibrary) {
     }
     // Back from a section goes to the side bar first; from there it leaves the app.
     BackHandler(enabled = !railOpen) { runCatching { railChosen.requestFocus() } }
-    SideEffect { TvBack.home = { !railOpen && runCatching { railChosen.requestFocus() }.isSuccess } }
+    // Back: to the top of a scrolled list first (Music), then to the side bar; from there it leaves the app.
+    SideEffect {
+        TvBack.home = { !railOpen && (entry.back?.invoke() == true || runCatching { railChosen.requestFocus() }.isSuccess) }
+    }
     DisposableEffect(Unit) { onDispose { TvBack.home = null } }
 
     Box(Modifier.fillMaxSize()) {
@@ -357,10 +377,7 @@ private fun HomePage(nav: TvNav, lib: TvLibrary) {
                 .then(if (railOpen) Modifier.shadow(24.dp) else Modifier)
                 .background(TvColors.rail)
                 .onFocusChanged {
-                    if (it.hasFocus && !railOpen) {
-                        entered = section
-                        justEntered = true
-                    }
+                    if (!it.hasFocus && railOpen) used = section          // left the side bar into the section
                     railOpen = it.hasFocus
                 }
                 .focusProperties { enter = { railChosen } }
@@ -375,21 +392,63 @@ private fun HomePage(nav: TvNav, lib: TvLibrary) {
             // Now Playing is at the top, a press or two from any section.
             if (current != null) {
                 RailNowPlaying(current, open = railOpen) {
-                    section = entered
+                    section = used
                     nav.go(if (current.isVideo) TvPage.Video else TvPage.NowPlaying)
                 }
                 Spacer(Modifier.height(10.dp))
             }
-            val landed = { s: Section -> if (justEntered) justEntered = false else section = s }
+            val choose = { s: Section -> section = s; used = s; entry.enter() }
             for (s in shown.filter { it != Section.SETTINGS }) {
                 RailItem(s.label, s.icon, open = railOpen, chosen = section == s,
                     modifier = if (section == s) Modifier.focusRequester(railChosen) else Modifier,
-                    onFocused = { landed(s) }) { section = s }
+                    onFocused = { section = s }) { choose(s) }
             }
             Spacer(Modifier.weight(1f))
             RailItem(Section.SETTINGS.label, Section.SETTINGS.icon, open = railOpen, chosen = section == Section.SETTINGS,
                 modifier = if (section == Section.SETTINGS) Modifier.focusRequester(railChosen) else Modifier,
-                onFocused = { landed(Section.SETTINGS) }) { section = Section.SETTINGS }
+                onFocused = { section = Section.SETTINGS }) { choose(Section.SETTINGS) }
+        }
+    }
+}
+
+/**
+ * An album, artist, playlist, or folder page with a small side bar: Now Playing at the top and
+ * Settings at the bottom (Left reaches it, as on the home page).
+ */
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+private fun WithRail(nav: TvNav, content: @Composable () -> Unit) {
+    val app = app()
+    val state by app.player.state.collectAsState()
+    val current = state.currentId?.let { app.repository.track(it) }
+    var open by remember { mutableStateOf(false) }
+    val first = remember { FocusRequester() }
+    Box(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize().padding(start = RAIL)) { content() }
+        val width by animateDpAsState(if (open) RAIL_OPEN else RAIL, label = "rail")
+        Column(
+            Modifier
+                .fillMaxHeight()
+                .width(width)
+                .then(if (open) Modifier.shadow(24.dp) else Modifier)
+                .background(TvColors.rail)
+                .onFocusChanged { open = it.hasFocus }
+                .focusProperties { enter = { first } }
+                .focusGroup()
+                .padding(horizontal = 14.dp, vertical = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            if (current != null) {
+                Box(Modifier.focusRequester(first)) {
+                    RailNowPlaying(current, open = open) { nav.go(if (current.isVideo) TvPage.Video else TvPage.NowPlaying) }
+                }
+            }
+            Spacer(Modifier.weight(1f))
+            RailItem(Section.SETTINGS.label, Section.SETTINGS.icon, open = open, chosen = false,
+                modifier = if (current == null) Modifier.focusRequester(first) else Modifier, onFocused = {}) {
+                TvHome.settings = true
+                nav.home()
+            }
         }
     }
 }
@@ -480,7 +539,7 @@ private fun SectionContent(nav: TvNav, lib: TvLibrary, section: Section, entry: 
                     TvCard(a.name, a.artist, a.first, { nav.go(TvPage.Album(a.key)) }, focus, a.key)
                 }
             }
-            Section.SEARCH -> SearchSection(nav, entry, autoFocus)
+            Section.SEARCH -> SearchSection(nav, lib, entry, autoFocus)
             Section.SETTINGS -> SettingsSection(nav, entry, autoFocus)
         }
     }
@@ -491,6 +550,7 @@ private fun SectionContent(nav: TvNav, lib: TvLibrary, section: Section, entry: 
 private fun sectionFocus(page: String, keys: List<String>, entry: SectionEntry, autoFocus: Boolean): PageFocus {
     val focus = rememberPageFocus("Home:$page", keys, auto = autoFocus)
     entry.focus = focus
+    entry.back = null
     return focus
 }
 
@@ -513,6 +573,23 @@ private fun MusicSection(nav: TvNav, lib: TvLibrary, entry: SectionEntry, autoFo
     }
     val focus = sectionFocus("Music", keys + views.map { "view:$it" } + "all", entry, autoFocus)
     val holder = rememberSaveableStateHolder()
+    val grids = remember { HashMap<String, LazyGridState>() }
+    val grid = grids.getOrPut(view) { LazyGridState() }
+    val scope = rememberCoroutineScope()
+    // Back while down in the grid: up to the top, on the chosen view's button (then Back goes to the side bar).
+    entry.back = {
+        val at = TvFocus.last[focus.page]
+        if (at == null || at.startsWith("view:") || at == "all") false
+        else {
+            scope.launch {
+                grid.scrollToItem(0)
+                focus.noteFocus("view:$view")
+                withFrameNanos { }
+                focus.enter()
+            }
+            true
+        }
+    }
 
     Column(Modifier.fillMaxSize().padding(top = 27.dp)) {
         Row(Modifier.focusRestorer().padding(start = 36.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -521,12 +598,12 @@ private fun MusicSection(nav: TvNav, lib: TvLibrary, entry: SectionEntry, autoFo
         }
         holder.SaveableStateProvider(view) {
             when (view) {
-                "Playlists" -> PlaylistGrid(nav, null, folders, playlists, focus)
-                "Artists" -> CoverGrid(focus, lib.artists, { it.first }, "No artists yet.") { (artist, albums) ->
+                "Playlists" -> PlaylistGrid(nav, null, folders, playlists, focus, grid)
+                "Artists" -> CoverGrid(focus, lib.artists, { it.first }, "No artists yet.", grid) { (artist, albums) ->
                     TvCard(artist, plural(albums.size, "album"), albums.first().cover, { nav.go(TvPage.Artist(artist)) },
                         focus, artist, round = true)
                 }
-                else -> CoverGrid(focus, lib.albums, { it.key }, "No music yet.") { a ->
+                else -> CoverGrid(focus, lib.albums, { it.key }, "No music yet.", grid) { a ->
                     TvCard(a.name, a.artist, a.cover, { nav.go(TvPage.Album(a.key)) }, focus, a.key)
                 }
             }
@@ -542,12 +619,14 @@ private const val COLUMNS = 5
  * that appears in it.
  */
 @Composable
-private fun <T> CoverGrid(focus: PageFocus, list: List<T>, key: (T) -> String, empty: String, card: @Composable (T) -> Unit) {
+private fun <T> CoverGrid(
+    focus: PageFocus, list: List<T>, key: (T) -> String, empty: String,
+    state: LazyGridState = rememberLazyGridState(), card: @Composable (T) -> Unit,
+) {
     if (list.isEmpty()) {
         Text(empty, color = TvColors.second, fontSize = 16.sp, modifier = Modifier.padding(start = 36.dp, top = 27.dp))
         return
     }
-    val state = rememberLazyGridState()
     val scope = rememberCoroutineScope()
     val index = remember(list) { HashMap<String, Int>(list.size * 2).apply { list.forEachIndexed { i, t -> put(key(t), i) } } }
     val moving = remember { arrayOfNulls<Job>(1) }
@@ -603,11 +682,14 @@ private fun <T> CoverGrid(focus: PageFocus, list: List<T>, key: (T) -> String, e
 }
 
 @Composable
-private fun PlaylistGrid(nav: TvNav, parent: String?, folders: List<SourceFolder>, playlists: List<SourcePlaylist>, focus: PageFocus) {
+private fun PlaylistGrid(
+    nav: TvNav, parent: String?, folders: List<SourceFolder>, playlists: List<SourcePlaylist>, focus: PageFocus,
+    state: LazyGridState = rememberLazyGridState(),
+) {
     val app = app()
     val tiles: List<Any> = folders.filter { it.parent == parent }.sortedBy { fold(it.name) } +
         playlists.filter { it.folder == parent }.sortedBy { fold(it.name) }
-    CoverGrid(focus, tiles, { if (it is SourceFolder) "f:${it.id}" else "p:${(it as SourcePlaylist).id}" }, "No playlists here.") { tile ->
+    CoverGrid(focus, tiles, { if (it is SourceFolder) "f:${it.id}" else "p:${(it as SourcePlaylist).id}" }, "No playlists here.", state) { tile ->
         when (tile) {
             is SourceFolder -> {
                 val inside = folders.count { it.parent == tile.id } + playlists.count { it.folder == tile.id }
@@ -633,22 +715,9 @@ private fun PlaylistGrid(nav: TvNav, parent: String?, folders: List<SourceFolder
 
 // ---- Pages you open --------------------------------------------------------------------------
 
-/**
- * Where a list's rows and the buttons beside them are on screen, so Right from a button goes to
- * the row level with it (not to the first row).
- */
-private class Spots {
-    val rows = HashMap<String, Pair<Float, FocusRequester>>()
-    val buttons = HashMap<String, Float>()
-
-    fun nearestRow(y: Float): FocusRequester? = rows.values.minByOrNull { kotlin.math.abs(it.first - y) }?.second
-
-    /** Put on a button with its key. */
-    fun button(key: String): Modifier = Modifier.onGloballyPositioned { buttons[key] = it.boundsInRoot().center.y }
-}
 
 /** A button on a list page's left side; `key` is also its place in the page's focus. */
-private class SideButton(val key: String, val label: String, val icon: ImageVector, val onClick: () -> Unit)
+private class SideButton(val key: String, val label: String, val short: String, val icon: ImageVector, val onClick: () -> Unit)
 
 /**
  * An album, podcast, audiobook, or playlist: the cover, its name and a line under it, and
@@ -665,20 +734,28 @@ private fun ListPage(
     val state by app.player.state.collectAsState()
     app.repository.placesChanged.collectAsState().value
     val focus = rememberPageFocus(page, listOf("play", "shuffle") + more.map { it.key } + tracks.map { it.id })
-    val spots = remember(page) { Spots() }
+    val list = rememberLazyListState()
+    val scope = rememberCoroutineScope()
     Row(Modifier.fillMaxSize().padding(horizontal = 60.dp, vertical = 36.dp), horizontalArrangement = Arrangement.spacedBy(48.dp)) {
         Column(
             Modifier
                 .width(255.dp)
                 .onPreviewKeyEvent { e ->
-                    // Right from a button: the row level with it.
+                    // Right from the last button in its row (Play → Shuffle, and along the small
+                    // buttons): the first song, at the top of the list.
                     if (e.type != KeyEventType.KeyDown || e.key != Key.DirectionRight) return@onPreviewKeyEvent false
-                    val y = TvFocus.last[page]?.let { spots.buttons[it] } ?: return@onPreviewKeyEvent false
-                    // Only from the last button in its row (Play → Shuffle, and along the small buttons).
                     val last = setOfNotNull(if (onShuffle != null) "shuffle" else "play", more.lastOrNull()?.key)
-                    if (TvFocus.last[page] !in last) return@onPreviewKeyEvent false
-                    val row = spots.nearestRow(y) ?: return@onPreviewKeyEvent false
-                    runCatching { row.requestFocus() }.isSuccess
+                    if (TvFocus.last[page] !in last || tracks.isEmpty()) return@onPreviewKeyEvent false
+                    scope.launch {
+                        list.scrollToItem(0)
+                        focus.noteFocus(tracks.first().id)
+                        withFrameNanos { }
+                        if (!focus.enter()) {
+                            withFrameNanos { }
+                            focus.enter()
+                        }
+                    }
+                    true
                 },
         ) {
             TvArt(cover, Modifier.size(255.dp).clip(RoundedCornerShape(9.dp)), size = 512, fallback = fallback)
@@ -686,17 +763,17 @@ private fun ListPage(
                 overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 18.dp))
             Text(line, color = TvColors.second, fontSize = 15.sp, maxLines = 1, modifier = Modifier.padding(top = 4.dp))
             Row(Modifier.padding(top = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                TvButton("Play", { onPlay(0) }, spots.button("play"), focus = focus, key = "play")
-                if (onShuffle != null) TvButton("Shuffle", onShuffle, spots.button("shuffle"), focus = focus, key = "shuffle")
+                TvButton("Play", { onPlay(0) }, focus = focus, key = "play")
+                if (onShuffle != null) TvButton("Shuffle", onShuffle, focus = focus, key = "shuffle")
             }
             if (more.isNotEmpty()) Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                for (b in more) TvIconButton(b.icon, b.label, b.onClick, spots.button(b.key), focus = focus, key = b.key)
+                for (b in more) TvIconButton(b.icon, b.label, b.onClick, focus = focus, key = b.key, text = b.short)
             }
         }
-        LazyColumn(Modifier.weight(1f)) {
+        LazyColumn(Modifier.weight(1f), state = list) {
             itemsIndexed(tracks, key = { _, t -> t.id }) { i, t ->
                 TrackRow(nav, t, playing = state.currentId == t.id, focus = focus, second = if (dates) dateOf(t) else null,
-                    number = numbers?.getOrNull(i), spots = spots) { onPlay(i) }
+                    number = numbers?.getOrNull(i)) { onPlay(i) }
             }
         }
     }
@@ -721,23 +798,18 @@ private fun dateOf(t: Track): String? = (t.raw["release_date"] as? String)?.take
 @Composable
 private fun TrackRow(
     nav: TvNav, t: Track, playing: Boolean, focus: PageFocus, second: String? = null,
-    number: String? = null, spots: Spots? = null, onClick: () -> Unit,
+    number: String? = null, onClick: () -> Unit,
 ) {
     val repo = app().repository
     var menu by remember { mutableStateOf(false) }
     if (menu) SongMenu(nav, t) { menu = false }
-    val requester = remember { FocusRequester() }
-    if (spots != null) {
-        DisposableEffect(t.id) { onDispose { spots.rows.remove(t.id) } }
-    }
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(vertical = 1.dp)
-            .then(if (spots == null) Modifier else Modifier.onGloballyPositioned { spots.rows[t.id] = it.boundsInRoot().center.y to requester }),
+            .padding(vertical = 1.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        TvFocusable(onClick, Modifier.weight(1f).focusRequester(requester), focus, t.id, grow = 1.02f) { focused ->
+        TvFocusable(onClick, Modifier.weight(1f), focus, t.id, grow = 1.02f) { focused ->
             Row(
                 Modifier.fillMaxWidth().background(if (focused) TvColors.focus else Color.Transparent).padding(horizontal = 15.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -801,8 +873,8 @@ private fun AlbumPage(nav: TvNav, album: TvAlbum) {
         onPlay = { play(app, nav, tracks, it) },
         onShuffle = if (music) ({ shuffle(app, nav, tracks) }) else null,
         more = if (!music) emptyList() else listOf(
-            SideButton("queue", "Add to Queue", Icons.AutoMirrored.Filled.QueueMusic) { addToTvQueue(app, context, tracks) },
-            SideButton("radio", "Radio Mix", LuxIcons.RadioMix) { startTvRadio(app, nav, context, album.first, "album") },
+            SideButton("queue", "Add to Queue", "Queue", Icons.AutoMirrored.Filled.QueueMusic) { addToTvQueue(app, context, tracks) },
+            SideButton("radio", "Start Radio Mix from Album", "Mix", LuxIcons.RadioMix) { startTvRadio(app, nav, context, album.first, "album") },
         ),
     )
 }
@@ -966,43 +1038,86 @@ private fun ItemPage(nav: TvNav, lib: TvLibrary, t: Track, albumKey: String?) {
 
 // ---- Search -------------------------------------------------------------------------------
 
+/** Search, grouped as on the phone: Artists and Albums (in rows), then Songs, then everything else. */
 @Composable
-private fun SearchSection(nav: TvNav, entry: SectionEntry, autoFocus: Boolean) {
+private fun SearchSection(nav: TvNav, lib: TvLibrary, entry: SectionEntry, autoFocus: Boolean) {
     val app = app()
     val items = app.repository.source?.items?.collectAsState()?.value.orEmpty()
     var query by rememberSaveable { mutableStateOf("") }
-    val words = fold(query).split(' ').filter { it.isNotBlank() }
-    val found = if (words.isEmpty()) emptyList() else items.filter { t -> words.all { it in t.searchText } }.take(200)
-    val focus = sectionFocus("Search", listOf("field") + found.map { it.id }, entry, autoFocus)
+    val words = remember(query) { fold(query).split(' ').filter { it.isNotBlank() } }
+    val artists = remember(lib, words) {
+        if (words.isEmpty()) emptyList() else lib.artists.filterIndexed { i, _ -> words.all { it in lib.artistText[i] } }.take(30)
+    }
+    val albums = remember(lib, words) {
+        if (words.isEmpty()) emptyList() else lib.albums.filterIndexed { i, _ -> words.all { it in lib.albumText[i] } }.take(40)
+    }
+    val found = remember(items, words) { if (words.isEmpty()) emptyList() else items.filter { t -> words.all { it in t.searchText } }.take(200) }
+    val songs = found.filter { it.mediaKind == "music" }
+    val others = found.filter { it.mediaKind != "music" }
+    val focus = sectionFocus(
+        "Search", listOf("field") + artists.map { "a:" + it.first } + albums.map { "b:" + it.key } + found.map { it.id }, entry, autoFocus,
+    )
     val state by app.player.state.collectAsState()
-    Column(Modifier.fillMaxSize().padding(start = 36.dp, top = 27.dp, end = 30.dp)) {
-        OutlinedTextField(
-            value = query, onValueChange = { query = it }, singleLine = true,
-            placeholder = { Text("Songs, albums, artists, movies, and shows") },
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedTextColor = Color.White, unfocusedTextColor = Color.White,
-                focusedBorderColor = Color.White, unfocusedBorderColor = TvColors.chip,
-                focusedPlaceholderColor = TvColors.second, unfocusedPlaceholderColor = TvColors.second,
-                cursorColor = Color.White,
-            ),
-            modifier = Modifier.width(480.dp).then(focus.on("field")),
-        )
-        if (words.isNotEmpty() && found.isEmpty()) {
-            Text("Nothing found.", color = TvColors.second, fontSize = 16.sp, modifier = Modifier.padding(top = 18.dp))
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 36.dp, top = 27.dp, end = 30.dp, bottom = 27.dp)) {
+        item {
+            OutlinedTextField(
+                value = query, onValueChange = { query = it }, singleLine = true,
+                placeholder = { Text("Songs, albums, artists, movies, and shows") },
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = Color.White, unfocusedTextColor = Color.White,
+                    focusedBorderColor = Color.White, unfocusedBorderColor = TvColors.chip,
+                    focusedPlaceholderColor = TvColors.second, unfocusedPlaceholderColor = TvColors.second,
+                    cursorColor = Color.White,
+                ),
+                modifier = Modifier.width(480.dp).then(focus.on("field")),
+            )
+            if (words.isNotEmpty() && artists.isEmpty() && albums.isEmpty() && found.isEmpty()) {
+                Text("Nothing found.", color = TvColors.second, fontSize = 16.sp, modifier = Modifier.padding(top = 18.dp))
+            }
         }
-        val songs = found.filter { it.mediaKind == "music" }
-        LazyColumn(Modifier.padding(top = 12.dp)) {
-            items(found, key = { it.id }) { t ->
-                TrackRow(nav, t, playing = state.currentId == t.id, focus = focus, second = "${t.artist} · ${t.album}") {
-                    when {
-                        t.isVideo -> nav.go(TvPage.Item(t.id, null))
-                        t.mediaKind == "music" -> play(app, nav, songs, songs.indexOf(t))
-                        else -> play(app, nav, listOf(t))
+        if (artists.isNotEmpty()) {
+            item { SearchHeading("Artists") }
+            item {
+                LazyRow(contentPadding = PaddingValues(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                    items(artists, key = { "a:" + it.first }) { (name, list) ->
+                        TvCard(name, plural(list.size, "album"), list.first().cover, { nav.go(TvPage.Artist(name)) },
+                            focus, "a:$name", Modifier.width(140.dp), round = true)
                     }
                 }
             }
         }
+        if (albums.isNotEmpty()) {
+            item { SearchHeading("Albums") }
+            item {
+                LazyRow(contentPadding = PaddingValues(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                    items(albums, key = { "b:" + it.key }) { a ->
+                        TvCard(a.name, a.artist, a.cover, { nav.go(TvPage.Album(a.key)) }, focus, "b:${a.key}", Modifier.width(140.dp))
+                    }
+                }
+            }
+        }
+        if (songs.isNotEmpty()) {
+            item { SearchHeading("Songs") }
+            items(songs, key = { it.id }) { t ->
+                TrackRow(nav, t, playing = state.currentId == t.id, focus = focus, second = "${t.artist} · ${t.album}") {
+                    play(app, nav, songs, songs.indexOf(t))
+                }
+            }
+        }
+        if (others.isNotEmpty()) {
+            item { SearchHeading("Movies, Shows, and More") }
+            items(others, key = { it.id }) { t ->
+                TrackRow(nav, t, playing = state.currentId == t.id, focus = focus, second = listOf(t.artist, t.album).filter { it.isNotBlank() }.joinToString(" · ")) {
+                    if (t.isVideo) nav.go(TvPage.Item(t.id, null)) else play(app, nav, listOf(t))
+                }
+            }
+        }
     }
+}
+
+@Composable
+private fun SearchHeading(text: String) {
+    Text(text, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 20.dp, bottom = 4.dp))
 }
 
 // ---- Settings -----------------------------------------------------------------------------

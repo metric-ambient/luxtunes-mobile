@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -52,10 +53,19 @@ data class KnownTv(val name: String, val address: String, val port: Int, val fin
 data class QueueEntry(val id: String, val name: String, val artist: String, val album: String, val length: Long)
 
 /** What the TV is playing, as it last said. `at` is when this phone heard it (elapsed time). */
+/** A playlist the TV has (for Add to Playlist): its id, name, and whether it is smart. */
+data class TvPlaylistRef(val id: String, val name: String, val smart: Boolean)
+
 data class TvState(
     val tv: String, val currentId: String?, val playing: Boolean, val shuffle: Boolean, val repeat: String,
     val position: Long, val duration: Long, val at: Long, val index: Int, val queueStart: Int, val total: Int,
     val queue: List<QueueEntry>,
+    val libraryVersion: String? = null,
+    /** LuxTunes on the computer takes new playlists from the TV (and songs added to them). */
+    val makesPlaylists: Boolean = false,
+    val playlists: List<TvPlaylistRef> = emptyList(),
+    /** This phone may rename and delete playlists and take songs out of them (it is remembered by the TV). */
+    val editsPlaylists: Boolean = false,
 ) {
     val current: QueueEntry? get() = queue.getOrNull(index - queueStart)
 
@@ -102,8 +112,11 @@ object TvRemote {
     private val _state = MutableStateFlow<TvState?>(null)
     val state: StateFlow<TvState?> = _state.asStateFlow()
 
-    /** The TV's library: its items, playlists (name and items), while connected. */
-    data class Library(val items: List<Track>, val playlists: List<Pair<String, List<String>>>) {
+    /** A playlist of the TV's library. */
+    data class Playlist(val id: String, val name: String, val smart: Boolean, val ids: List<String>)
+
+    /** The TV's library: its items and playlists, while connected. */
+    data class Library(val items: List<Track>, val playlists: List<Playlist>) {
         val byId: Map<String, Track> by lazy { items.associateBy { it.id } }
     }
 
@@ -158,6 +171,7 @@ object TvRemote {
                 200 -> {
                     val renamed = body.optString("tv").trim().take(60).ifEmpty { tv.name }
                     val now = if (renamed != tv.name) tv.copy(name = renamed).also { t -> saveKnown(_known.value.map { if (it.fingerprint == t.fingerprint) t else it }) } else tv
+                    noArt.clear()
                     connection = Connection(now, c.factory)
                     _status.value = Status.Connected(now)
                     startPolling()
@@ -308,7 +322,11 @@ object TvRemote {
                         200 -> {
                             misses = 0
                             after = body.optLong("seq", after)
-                            _state.value = parseState(body)
+                            val fresh = parseState(body)
+                            // The TV's library changed (a playlist made, a sync on the computer): get it again.
+                            if (fresh.libraryVersion != null && _state.value?.libraryVersion != null &&
+                                fresh.libraryVersion != _state.value?.libraryVersion) launch { loadLibrary() }
+                            _state.value = fresh
                         }
                         403 -> { lose(c.tv, "“${c.tv.name}” no longer knows this phone. Pair it again."); break }
                         else -> delay(2_000)
@@ -345,6 +363,12 @@ object TvRemote {
             queue = (0 until q.length()).mapNotNull { i ->
                 q.optJSONObject(i)?.let { e -> QueueEntry(e.optString("id"), e.optString("name"), e.optString("artist"), e.optString("album"), e.optLong("length")) }
             },
+            libraryVersion = o.optString("library").takeIf { !o.isNull("library") && it.isNotEmpty() },
+            makesPlaylists = o.optBoolean("playlists"),
+            playlists = o.optJSONArray("playlists_here")?.let { a ->
+                (0 until a.length()).mapNotNull { i -> a.optJSONObject(i)?.let { TvPlaylistRef(it.optString("id"), it.optString("name"), it.optBoolean("smart")) } }
+            }.orEmpty(),
+            editsPlaylists = o.optBoolean("edits"),
         )
     }
 
@@ -388,34 +412,55 @@ object TvRemote {
             m["path"] = m["id"]
             trackOf(m)?.let(items::add)
         }
-        val playlists = ArrayList<Pair<String, List<String>>>()
+        val playlists = ArrayList<Playlist>()
         val pl = json.optJSONArray("playlists") ?: JSONArray()
         for (i in 0 until pl.length()) {
             val o = pl.optJSONObject(i) ?: continue
             val ids = o.optJSONArray("items") ?: JSONArray()
-            playlists += o.optString("name") to (0 until ids.length()).map { ids.optString(it) }
+            playlists += Playlist(o.optString("id"), o.optString("name"), o.optBoolean("smart"), (0 until ids.length()).map { ids.optString(it) })
         }
         return Library(items, playlists)
     }
 
+    /**
+     * Only a few pictures are asked for at once (the TV answers a few connections at a time,
+     * and the queue needs one of its own).
+     */
+    private val artTurns = kotlinx.coroutines.sync.Semaphore(3)
+
+    /** Items the TV has no art for, this connection: not asked for again. */
+    private val noArt = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<String, Boolean>())
+
     /** An item's art from the TV, kept on the phone; null if it has none or the TV cannot be reached. */
     suspend fun art(id: String, size: Int): File? = withContext(Dispatchers.IO) {
-        val c = connection ?: return@withContext null
         val dir = File(appContext.cacheDir, "tv-remote-art").apply { mkdirs() }
         val px = if (size > 256) 512 else 256
         val file = File(dir, id.filter { it.isLetterOrDigit() }.take(40) + "_$px")
         if (file.isFile && file.length() > 0) return@withContext file
-        try {
-            val conn = open(c, "GET", "/art/" + URLEncoder.encode(id, "UTF-8") + "?size=$px", 20_000)
-            try {
-                if (conn.responseCode != 200) return@withContext null
-                val bytes = conn.inputStream.use { it.readBytes() }
-                File(file.path + ".part").apply { writeBytes(bytes) }.renameTo(file)
-                file
-            } finally {
-                conn.disconnect()
+        if (id in noArt) return@withContext null
+        artTurns.withPermit {
+            if (file.isFile && file.length() > 0) return@withPermit file
+            // A picture that did not come (the TV busy for a moment) is asked for once more.
+            repeat(2) { attempt ->
+                val c = connection ?: return@withPermit null
+                try {
+                    val conn = open(c, "GET", "/art/" + URLEncoder.encode(id, "UTF-8") + "?size=$px", 20_000)
+                    val status = conn.responseCode
+                    if (status == 200) {
+                        val bytes = conn.inputStream.use { it.readBytes() }
+                        File(file.path + ".part").apply { writeBytes(bytes) }.renameTo(file)
+                        return@withPermit file
+                    }
+                    conn.errorStream?.use { it.readBytes() }      // read to the end, so the connection is used again
+                    if (status == 404) {
+                        noArt += id
+                        return@withPermit null
+                    }
+                } catch (e: IOException) {
+                    // tried again below
+                }
+                if (attempt == 0) delay(700)
             }
-        } catch (e: IOException) {
             null
         }
     }
@@ -445,6 +490,34 @@ object TvRemote {
     fun play(ids: List<String>, start: Int = 0) = send(JSONObject().put("do", "play").put("ids", ids(ids)).put("start", start))
     fun shuffle(ids: List<String>) = send(JSONObject().put("do", "shuffle_list").put("ids", ids(ids)))
     fun addToQueue(ids: List<String>) = send(JSONObject().put("do", "queue").put("ids", ids(ids)))
+    fun newPlaylist(name: String, ids: List<String>) = send(JSONObject().put("do", "playlist_new").put("name", name).put("ids", ids(ids)))
+    fun addToPlaylist(playlist: String, ids: List<String>) =
+        send(JSONObject().put("do", "playlist_add").put("playlist", playlist).put("ids", ids(ids)))
+    /** The next three change the phone's copy of the library at once; the TV's next library replaces it. */
+    fun renamePlaylist(playlist: String, name: String) {
+        send(JSONObject().put("do", "playlist_rename").put("playlist", playlist).put("name", name))
+        editLibrary { list -> list.map { if (it.id == playlist) it.copy(name = name) else it } }
+    }
+
+    fun deletePlaylist(playlist: String) {
+        send(JSONObject().put("do", "playlist_delete").put("playlist", playlist))
+        editLibrary { list -> list.filter { it.id != playlist } }
+    }
+
+    /** The song at this place in a playlist taken out (the TV checks it is still that song). */
+    fun removeFromPlaylist(playlist: String, position: Int, id: String) {
+        send(JSONObject().put("do", "playlist_remove").put("playlist", playlist).put("position", position).put("item", id))
+        editLibrary { list ->
+            list.map { p ->
+                if (p.id == playlist && p.ids.getOrNull(position) == id) p.copy(ids = p.ids.filterIndexed { i, _ -> i != position }) else p
+            }
+        }
+    }
+
+    private fun editLibrary(change: (List<Playlist>) -> List<Playlist>) {
+        _library.value?.let { _library.value = it.copy(playlists = change(it.playlists)) }
+    }
+
     fun addToEnd(ids: List<String>) = send(JSONObject().put("do", "queue_end").put("ids", ids(ids)))
     fun radio(id: String, kind: String = "song") = send(JSONObject().put("do", "radio").put("ids", ids(listOf(id))).put("kind", kind))
 

@@ -29,6 +29,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
@@ -251,11 +252,15 @@ private sealed interface RemotePage {
     data object Home : RemotePage
     data class Album(val key: String) : RemotePage
     data class Artist(val name: String) : RemotePage
-    data class Playlist(val index: Int) : RemotePage
+    data class Playlist(val id: String) : RemotePage
     data object Playing : RemotePage
 }
 
+/** A playlist of the TV's library: its songs, and where each is in the playlist (for taking one out). */
+private class RemotePlaylist(val id: String, val name: String, val smart: Boolean, val tracks: List<Track>, val positions: List<Int>)
+
 /** An album of the TV's library. */
+
 private class RemoteAlbum(val key: String, val name: String, val artist: String, val tracks: List<Track>) {
     val cover: Track? get() = coverOf(tracks)
 }
@@ -282,12 +287,20 @@ private class RemoteLibrary(library: TvRemote.Library?) {
     }.sortedWith(compareBy({ f(it.tracks.first().browseSortArtist) }, { it.tracks.first().year }, { f(it.tracks.first().sortAlbum) }))
     val artists: List<Pair<String, List<RemoteAlbum>>> = albums.groupBy { it.artist }.toList()
         .sortedBy { f(it.second.first().tracks.first().browseSortArtist) }
-    /** Playlists with at least one song (lists of only movies, TV shows, and the like are left out). */
-    val playlists: List<Pair<String, List<Track>>> = library?.playlists.orEmpty().map { (name, ids) ->
-        name to ids.mapNotNull { library?.byId?.get(it) }
-    }.filter { (_, tracks) -> tracks.any { it.mediaKind == "music" } }
+    /**
+     * Playlists with at least one song (lists of only movies, TV shows, and the like are left out),
+     * and empty plain ones (just made, waiting for songs).
+     */
+    val playlists: List<RemotePlaylist> = library?.playlists.orEmpty().map { p ->
+        val found = p.ids.withIndex().mapNotNull { (i, id) -> library?.byId?.get(id)?.let { i to it } }
+        RemotePlaylist(p.id, p.name, p.smart, found.map { it.second }, found.map { it.first })
+    }.filter { p -> p.tracks.any { it.mediaKind == "music" } || (p.tracks.isEmpty() && !p.smart) }
     private val byKey = albums.associateBy { it.key }
     fun album(key: String) = byKey[key]
+
+    /** Artist and album names, folded once, for search. */
+    val artistText: List<String> = artists.map { f(it.first) }
+    val albumText: List<String> = albums.map { f(it.name + " " + it.artist) }
 
     init {
         for (t in music) t.searchText
@@ -297,8 +310,9 @@ private class RemoteLibrary(library: TvRemote.Library?) {
 
 /**
  * While connected to a TV, these screens take the place of the app: the TV's music to browse
- * (Artists, Albums, Playlists, Songs, and Search), what the TV is playing, and its queue. Nothing
- * here changes the library; the phone's own music is back after Disconnect.
+ * (Artists, Albums, Playlists, Songs, and Search), what the TV is playing, and its queue. The only
+ * library changes are to playlists (relayed by the TV to the computer); the phone's own music is
+ * back after Disconnect.
  */
 @Composable
 fun TvRemoteScreens(tv: KnownTv) {
@@ -327,7 +341,10 @@ fun TvRemoteScreens(tv: KnownTv) {
                 RemotePage.Home -> RemoteHome(lib, raw == null, go)
                 is RemotePage.Album -> lib.album(page.key)?.let { RemoteAlbumPage(it, go) }
                 is RemotePage.Artist -> RemoteArtistPage(page.name, lib.artists.firstOrNull { it.first == page.name }?.second.orEmpty(), go)
-                is RemotePage.Playlist -> lib.playlists.getOrNull(page.index)?.let { (name, tracks) -> RemoteListPage(name, "${tracks.size} songs", tracks, numbered = true) }
+                is RemotePage.Playlist -> lib.playlists.firstOrNull { it.id == page.id }?.let { p ->
+                    RemoteListPage(p.name, plural(p.tracks.size, "song"), p.tracks, numbered = true, playlist = p,
+                        back = { if (stack.size > 1) stack.removeAt(stack.lastIndex) })
+                }
                 RemotePage.Playing -> RemotePlaying()
             }
         }
@@ -339,6 +356,13 @@ fun TvRemoteScreens(tv: KnownTv) {
 private fun RemoteHome(lib: RemoteLibrary, loading: Boolean, go: (RemotePage) -> Unit) {
     var tab by remember { mutableStateOf("Playlists") }
     var query by remember { mutableStateOf("") }
+    val state by TvRemote.state.collectAsState()
+    val makes = state?.makesPlaylists == true
+    var naming by remember { mutableStateOf(false) }
+    if (naming) NewPlaylistDialog(close = { naming = false }) { name ->
+        TvRemote.newPlaylist(name, emptyList())
+        Notice.show("Made “$name” in LuxTunes on the computer.")
+    }
     Column(Modifier.fillMaxSize()) {
         LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(listOf("Playlists", "Artists", "Albums", "Songs", "Search")) { t ->
@@ -364,10 +388,21 @@ private fun RemoteHome(lib: RemoteLibrary, loading: Boolean, go: (RemotePage) ->
                 items(lib.albums, key = { it.key }) { a -> RemoteRow(a.cover, a.name, a.artist) { go(RemotePage.Album(a.key)) } }
             }
             "Playlists" -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 8.dp)) {
-                itemsIndexed(lib.playlists) { i, (name, tracks) ->
-                    val cover = coverOf(tracks)
-                    RemoteRow(cover, name, plural(tracks.size, "song"), fallback = if (cover == null) pastelFor(name) else null) {
-                        go(RemotePage.Playlist(i))
+                if (makes) item {
+                    Row(
+                        Modifier.fillMaxWidth().clickable { naming = true }.padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(Modifier.size(52.dp).clip(RoundedCornerShape(6.dp)).background(Lux.panel), contentAlignment = Alignment.Center) {
+                            Icon(Icons.Filled.Add, null, tint = Lux.accent, modifier = Modifier.size(28.dp))
+                        }
+                        Text("New Playlist…", color = Lux.text, fontSize = 16.sp, modifier = Modifier.padding(start = 14.dp))
+                    }
+                }
+                items(lib.playlists, key = { p -> p.id }) { p ->
+                    val cover = coverOf(p.tracks)
+                    RemoteRow(cover, p.name, plural(p.tracks.size, "song"), fallback = if (cover == null) pastelFor(p.name) else null) {
+                        go(RemotePage.Playlist(p.id))
                     }
                 }
             }
@@ -377,9 +412,7 @@ private fun RemoteHome(lib: RemoteLibrary, loading: Boolean, go: (RemotePage) ->
                     value = query, onValueChange = { query = it }, singleLine = true, placeholder = { Text("Songs, albums, and artists") },
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                 )
-                val words = fold(query).split(' ').filter { it.isNotBlank() }
-                val found = if (words.isEmpty()) emptyList() else lib.songs.filter { t -> words.all { it in t.searchText } }.take(200)
-                RemoteSongs(found, numbered = false)
+                RemoteSearch(lib, query, go)
             }
         }
     }
@@ -415,12 +448,42 @@ private fun RemoteArtistPage(name: String, albums: List<RemoteAlbum>, go: (Remot
     }
 }
 
-/** An album or playlist: its cover, name, and buttons, then the songs. */
+/**
+ * An album or playlist: its cover, name, and buttons, then the songs. On a playlist, a phone the
+ * TV remembers also gets ⋮ (Rename and Delete) and Remove from Playlist on each song.
+ */
 @Composable
 private fun RemoteListPage(
     title: String, line: String, tracks: List<Track>, numbered: Boolean, album: Boolean = false,
+    playlist: RemotePlaylist? = null, back: () -> Unit = {},
     extra: @Composable () -> Unit = {},
 ) {
+    val state by TvRemote.state.collectAsState()
+    val edits = playlist != null && state?.editsPlaylists == true
+    var menu by remember { mutableStateOf(false) }
+    var renaming by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf(false) }
+    if (renaming && playlist != null) {
+        NewPlaylistDialog(close = { renaming = false }, title = "Rename Playlist", button = "Rename", start = playlist.name) { name ->
+            TvRemote.renamePlaylist(playlist.id, name)
+        }
+    }
+    if (deleting && playlist != null) {
+        AlertDialog(
+            onDismissRequest = { deleting = false },
+            title = { Text("Delete “${playlist.name}”?") },
+            text = { Text("The playlist is deleted in LuxTunes on the computer too. Its songs stay in the library.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    deleting = false
+                    TvRemote.deletePlaylist(playlist.id)
+                    Notice.show("Deleted “${playlist.name}”.")
+                    back()
+                }) { Text("Delete") }
+            },
+            dismissButton = { TextButton(onClick = { deleting = false }) { Text("Cancel") } },
+        )
+    }
     val ids = remember(tracks) { tracks.map { it.id } }
     val numbers = remember(tracks, album) {
         if (album && tracks.any { it.trackNumber > 0 }) tracks.map { if (it.trackNumber > 0) it.trackNumber.toString() else "" }
@@ -431,10 +494,17 @@ private fun RemoteListPage(
             Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 val cover = coverOf(tracks)
                 RemoteArt(cover?.id, Modifier.size(120.dp).clip(RoundedCornerShape(8.dp)), 512, if (cover == null) pastelFor(title) else null)
-                Column(Modifier.padding(start = 16.dp)) {
+                Column(Modifier.padding(start = 16.dp).weight(1f)) {
                     Text(title, color = Lux.text, fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 3, overflow = TextOverflow.Ellipsis)
                     Text(line, color = Lux.dim, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     extra()
+                }
+                if (edits) Box {
+                    IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "More", tint = Lux.icon) }
+                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        DropdownMenuItem(text = { Text("Rename Playlist…") }, onClick = { menu = false; renaming = true })
+                        DropdownMenuItem(text = { Text("Delete Playlist…") }, onClick = { menu = false; deleting = true })
+                    }
                 }
             }
             Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -442,12 +512,22 @@ private fun RemoteListPage(
                 OutlinedButton(onClick = { TvRemote.shuffle(ids) }) { Text("Shuffle") }
                 OutlinedButton(onClick = { TvRemote.addToQueue(ids) ; Notice.show("Added to the TV's queue.") }) { Text("Add to Queue") }
             }
-            if (album && tracks.isNotEmpty()) Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
-                OutlinedButton(onClick = { TvRemote.radio(tracks.first().id, "album") }) { RadioLabel() }
+            val makes = TvRemote.state.collectAsState().value?.makesPlaylists == true
+            var adding by remember { mutableStateOf(false) }
+            if (adding) AddToTvPlaylist(ids) { adding = false }
+            if ((album || makes) && tracks.isNotEmpty()) Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (album) OutlinedButton(onClick = { TvRemote.radio(tracks.first().id, "album") }) { RadioLabel() }
+                if (makes) OutlinedButton(onClick = { adding = true }) { Text("Add to Playlist…") }
             }
         }
         itemsIndexed(tracks, key = { i, t -> "$i:${t.id}" }) { i, t ->
-            RemoteSongRow(t, if (numbered) numbers[i] else null) { TvRemote.play(ids, i) }
+            val remove: (() -> Unit)? = if (edits && playlist != null && !playlist.smart) {
+                {
+                    TvRemote.removeFromPlaylist(playlist.id, playlist.positions[i], t.id)
+                    Notice.show("Removed from “${playlist.name}”.")
+                }
+            } else null
+            RemoteSongRow(t, if (numbered) numbers[i] else null, remove = remove) { TvRemote.play(ids, i) }
         }
     }
 }
@@ -461,10 +541,13 @@ private fun RemoteSongs(tracks: List<Track>, numbered: Boolean) {
     }
 }
 
-/** A song: tap plays it on the TV; ⋮ adds it to the queue or starts a Radio Mix. */
+/** A song: tap plays it on the TV; ⋮ adds it to the queue or a playlist, starts a Radio Mix, or (with `remove`) takes it out of the playlist. */
 @Composable
-private fun RemoteSongRow(t: Track, number: String?, second: String? = null, onClick: () -> Unit) {
+private fun RemoteSongRow(t: Track, number: String?, second: String? = null, remove: (() -> Unit)? = null, onClick: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
+    var adding by remember { mutableStateOf(false) }
+    if (adding) AddToTvPlaylist(listOf(t.id)) { adding = false }
+    val makes = TvRemote.state.collectAsState().value?.makesPlaylists == true
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -481,6 +564,8 @@ private fun RemoteSongRow(t: Track, number: String?, second: String? = null, onC
                 DropdownMenuItem(text = { Text("Start Radio Mix from Song") }, onClick = { menu = false; TvRemote.radio(t.id) })
                 DropdownMenuItem(text = { Text("Add to Queue") }, onClick = { menu = false; TvRemote.addToQueue(listOf(t.id)); Notice.show("Added to the TV's queue.") })
                 DropdownMenuItem(text = { Text("Add to End of Queue") }, onClick = { menu = false; TvRemote.addToEnd(listOf(t.id)); Notice.show("Added to the end of the TV's queue.") })
+                if (makes) DropdownMenuItem(text = { Text("Add to Playlist…") }, onClick = { menu = false; adding = true })
+                if (remove != null) DropdownMenuItem(text = { Text("Remove from Playlist") }, onClick = { menu = false; remove() })
             }
         }
     }
@@ -615,6 +700,107 @@ private fun RemotePlaying() {
             }
         }
     }
+}
+
+// ---- Search ------------------------------------------------------------------------------------------------
+
+/** Search, grouped as on the phone's own Search: Artists, Albums, then Songs. */
+@Composable
+private fun RemoteSearch(lib: RemoteLibrary, query: String, go: (RemotePage) -> Unit) {
+    val words = remember(query) { fold(query).split(' ').filter { it.isNotBlank() } }
+    val artists = remember(lib, words) {
+        if (words.isEmpty()) emptyList() else lib.artists.filterIndexed { i, _ -> words.all { it in lib.artistText[i] } }.take(30)
+    }
+    val albums = remember(lib, words) {
+        if (words.isEmpty()) emptyList() else lib.albums.filterIndexed { i, _ -> words.all { it in lib.albumText[i] } }.take(50)
+    }
+    val songs = remember(lib, words) {
+        if (words.isEmpty()) emptyList() else lib.songs.filter { t -> words.all { it in t.searchText } }.take(200)
+    }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 12.dp)) {
+        if (words.isNotEmpty() && artists.isEmpty() && albums.isEmpty() && songs.isEmpty()) item {
+            RemoteBody("Nothing found.", Modifier.padding(20.dp), dim = true)
+        }
+        if (artists.isNotEmpty()) {
+            item { RemoteHeading("Artists") }
+            items(artists, key = { "a:" + it.first }) { (name, list) ->
+                RemoteRow(list.firstNotNullOfOrNull { it.cover }, name, plural(list.size, "album"), round = true) { go(RemotePage.Artist(name)) }
+            }
+        }
+        if (albums.isNotEmpty()) {
+            item { RemoteHeading("Albums") }
+            items(albums, key = { "b:" + it.key }) { a -> RemoteRow(a.cover, a.name, a.artist) { go(RemotePage.Album(a.key)) } }
+        }
+        if (songs.isNotEmpty()) {
+            item { RemoteHeading("Songs") }
+            items(songs, key = { "s:" + it.id }) { t ->
+                RemoteSongRow(t, null, second = "${t.artist} · ${t.album}") { TvRemote.play(listOf(t.id)) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RemoteHeading(text: String) {
+    Text(text, color = Lux.accent, fontSize = 15.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp))
+}
+
+// ---- Playlists made from the phone --------------------------------------------------------------------------
+
+/** A name for a new playlist, or a new name for one (changed in LuxTunes on the computer, through the TV). */
+@Composable
+private fun NewPlaylistDialog(
+    close: () -> Unit, title: String = "New Playlist", button: String = "Make Playlist", start: String = "",
+    make: (String) -> Unit,
+) {
+    var name by remember { mutableStateOf(start) }
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text(title) },
+        text = {
+            OutlinedTextField(value = name, onValueChange = { name = it.take(100) }, singleLine = true, label = { Text("Name") })
+        },
+        confirmButton = {
+            TextButton(onClick = { make(name.trim().ifEmpty { start.ifEmpty { "New Playlist" } }); close() }) { Text(button) }
+        },
+        dismissButton = { TextButton(onClick = close) { Text("Cancel") } },
+    )
+}
+
+/** Add to Playlist…: the TV's plain playlists, or a new one with these songs. */
+@Composable
+private fun AddToTvPlaylist(ids: List<String>, close: () -> Unit) {
+    val state by TvRemote.state.collectAsState()
+    var naming by remember { mutableStateOf(false) }
+    if (naming) {
+        NewPlaylistDialog(close = close) { name ->
+            TvRemote.newPlaylist(name, ids)
+            Notice.show("Made “$name” in LuxTunes on the computer.")
+        }
+        return
+    }
+    val lists = state?.playlists.orEmpty().filter { !it.smart }.sortedBy { fold(it.name) }
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text("Add to Playlist") },
+        text = {
+            LazyColumn(Modifier.height(360.dp)) {
+                item {
+                    Text("New Playlist…", color = Lux.accent, fontSize = 16.sp,
+                        modifier = Modifier.fillMaxWidth().clickable { naming = true }.padding(vertical = 12.dp))
+                }
+                items(lists, key = { it.id }) { p ->
+                    Text(p.name, color = Lux.text, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.fillMaxWidth().clickable {
+                            TvRemote.addToPlaylist(p.id, ids)
+                            Notice.show("Added to “${p.name}”.")
+                            close()
+                        }.padding(vertical = 12.dp))
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = close) { Text("Cancel") } },
+    )
 }
 
 // ---- Small pieces ---------------------------------------------------------------------------------------

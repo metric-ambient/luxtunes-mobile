@@ -91,6 +91,16 @@ class StreamingLibrary(context: Context, val computer: PairedComputer) : Library
     @Volatile private var byId: Map<String, Track> = emptyMap()
     @Volatile private var version: String? = null
     private val loading = Mutex()
+    /** What this LuxTunes can do besides streaming (from its hello). */
+    @Volatile private var features: Set<String> = emptySet()
+    /** Playlists made on the TV, until the computer's library has them (with when they were made). */
+    private val madeHere = java.util.concurrent.ConcurrentHashMap<String, Pair<SourcePlaylist, Long>>()
+    /** Playlists deleted here, kept out of the list until the computer's library no longer has them (or 120 s). */
+    private val deletedHere = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    // Events waiting to be sent (declared before init, whose work may start at once on another thread).
+    private val events = ArrayList<JSONObject>()
+    private var sending: Job? = null
 
     init {
         scope.launch {
@@ -107,6 +117,14 @@ class StreamingLibrary(context: Context, val computer: PairedComputer) : Library
             loading.withLock {
                 if (byId.isEmpty()) _status.value = Status.Loading
                 try {
+                    // What this LuxTunes can do besides streaming (making playlists, for one).
+                    runCatching {
+                        val (helloCode, helloText) = get("$base/hello")
+                        if (helloCode == 200) {
+                            val f = JSONObject(helloText).optJSONArray("features")
+                            features = (0 until (f?.length() ?: 0)).map { f!!.optString(it) }.toSet()
+                        }
+                    }
                     val since = version?.let { "?since=" + URLEncoder.encode(it, "UTF-8") }.orEmpty()
                     val (code, text) = get("$base/library$since")
                     when (code) {
@@ -131,6 +149,58 @@ class StreamingLibrary(context: Context, val computer: PairedComputer) : Library
                 }
             }
         }
+    }
+
+
+    /** Whether LuxTunes on the computer takes new playlists (and songs added to them) from the TV. */
+    val makesPlaylists: Boolean get() = "playlists" in features
+
+    /**
+     * A new playlist (plain, at the top level) with these items. It shows at once; the computer
+     * gets it as an event, and the library from it then replaces this copy. Returns its id.
+     */
+    fun newPlaylist(name: String, ids: List<String>): String {
+        val id = ByteArray(8).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02X".format(it) }
+        val made = SourcePlaylist(id, name, null, ids)
+        madeHere[id] = made to System.currentTimeMillis()
+        _playlists.value = _playlists.value + made
+        add(JSONObject().put("type", "playlist_create").put("playlist", id).put("name", name).put("items", JSONArray(ids)))
+        return id
+    }
+
+    /** These items added to the end of a plain playlist (shown at once, sent as an event). */
+    fun addToPlaylist(id: String, ids: List<String>) {
+        if (ids.isEmpty()) return
+        _playlists.value = _playlists.value.map { if (it.id == id) it.copy(trackIds = it.trackIds + ids) else it }
+        madeHere[id]?.let { (p, at) -> madeHere[id] = p.copy(trackIds = p.trackIds + ids) to at }
+        add(JSONObject().put("type", "playlist_add").put("playlist", id).put("items", JSONArray(ids)))
+    }
+
+    /** Whether LuxTunes on the computer also takes renamed and deleted playlists, and songs taken out. */
+    val editsPlaylists: Boolean get() = makesPlaylists && "playlist_edits" in features
+
+    /** A new name for a playlist (shown at once, sent as an event). */
+    fun renamePlaylist(id: String, name: String) {
+        _playlists.value = _playlists.value.map { if (it.id == id) it.copy(name = name) else it }
+        madeHere[id]?.let { (p, at) -> madeHere[id] = p.copy(name = name) to at }
+        add(JSONObject().put("type", "playlist_rename").put("playlist", id).put("name", name))
+    }
+
+    /** A playlist deleted (gone at once, sent as an event). */
+    fun deletePlaylist(id: String) {
+        deletedHere[id] = System.currentTimeMillis()
+        madeHere.remove(id)
+        _playlists.value = _playlists.value.filter { it.id != id }
+        add(JSONObject().put("type", "playlist_delete").put("playlist", id))
+    }
+
+    /** The song at this place in a plain playlist taken out (gone at once, sent as an event). */
+    fun removeFromPlaylist(id: String, position: Int, item: String) {
+        fun cut(p: SourcePlaylist) =
+            if (p.trackIds.getOrNull(position) == item) p.copy(trackIds = p.trackIds.filterIndexed { i, _ -> i != position }) else p
+        _playlists.value = _playlists.value.map { if (it.id == id) cut(it) else it }
+        madeHere[id]?.let { (p, at) -> madeHere[id] = cut(p) to at }
+        add(JSONObject().put("type", "playlist_remove").put("playlist", id).put("position", position).put("item", item))
     }
 
     /** Playing stopped on an error: if the computer no longer answers, say so. */
@@ -170,6 +240,7 @@ class StreamingLibrary(context: Context, val computer: PairedComputer) : Library
                 o.optString("id"), o.optString("name"),
                 if (o.isNull("folder")) null else o.optString("folder").ifBlank { null },
                 (0 until ids.length()).map { ids.optString(it) },
+                o.optBoolean("smart", false),
             )
         }
         val folders = ArrayList<SourceFolder>()
@@ -181,7 +252,12 @@ class StreamingLibrary(context: Context, val computer: PairedComputer) : Library
         }
         byId = list.associateBy { it.id }
         _items.value = list
-        _playlists.value = playlists
+        // Playlists made here that the computer has not answered with yet stay meanwhile.
+        val now = System.currentTimeMillis()
+        val known = playlists.map { it.id }.toSet()
+        madeHere.entries.removeAll { it.key in known || now - it.value.second > 120_000 }
+        deletedHere.entries.removeAll { it.key !in known || now - it.value > 120_000 }
+        _playlists.value = playlists.filter { it.id !in deletedHere } + madeHere.values.map { it.first }
         _folders.value = folders
         version = json.optString("version").ifBlank { null }
     }
@@ -327,8 +403,6 @@ class StreamingLibrary(context: Context, val computer: PairedComputer) : Library
 
     // ---- Events ----------------------------------------------------------------------------
 
-    private val events = ArrayList<JSONObject>()
-    private var sending: Job? = null
 
     override fun played(id: String) = add(JSONObject().put("type", "play").put("id", id))
     override fun skipped(id: String) = add(JSONObject().put("type", "skip").put("id", id))
@@ -374,6 +448,10 @@ class StreamingLibrary(context: Context, val computer: PairedComputer) : Library
                 when (code) {
                     200 -> {
                         synchronized(events) { events.removeAll { e -> batch.any { it === e } } }
+                        // A playlist changed on the computer: get the library it now has.
+                        if (batch.any { it.optString("type").startsWith("playlist_") }) {
+                            scope.launch { delay(1_500); refresh(); delay(5_000); refresh() }
+                        }
                         saveEvents()
                     }
                     403 -> { _status.value = Status.Forgotten; return }
