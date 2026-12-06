@@ -30,6 +30,7 @@ data class PlayerState(
     val repeatMode: Int = Player.REPEAT_MODE_OFF,
     val queue: List<String> = emptyList(),      // song IDs in play order
     val queueIndex: Int = -1,
+    val failed: Boolean = false,                // the player stopped on an error (a file it could not read)
 )
 
 /**
@@ -166,6 +167,7 @@ class PlayerConnection(private val context: Context) {
             repeatMode = c.repeatMode,
             queue = ids,
             queueIndex = c.currentMediaItemIndex,
+            failed = c.playerError != null,
         )
     }
 
@@ -341,6 +343,12 @@ class PlayerConnection(private val context: Context) {
             if (c.playbackState == Player.STATE_ENDED) c.seekToDefaultPosition(0)
             c.play()
         }
+    }
+
+    /** After an error: try the item again from where it stopped. */
+    fun retry() = withController { c ->
+        if (c.playbackState == Player.STATE_IDLE) c.prepare()
+        c.play()
     }
 
     fun next() = withController { it.seekToNext() }

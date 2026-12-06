@@ -47,6 +47,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -318,20 +319,28 @@ fun pastelFor(name: String): Color {
 }
 
 /**
- * Lists and grids scroll only when what has focus would be cut off, and then bring it fully in
- * with a little room beside it. (The TV's usual scrolling keeps the focused item at a set height.)
+ * Lists and grids scroll only when what has focus would be cut off, and then bring it in with
+ * `margin` beside it (the same room the lists leave at their ends, so the first item comes back
+ * to where it started). The TV's usual scrolling instead keeps the focused item at a set place.
  */
 @OptIn(ExperimentalFoundationApi::class)
-val CalmScrolling: BringIntoViewSpec = object : BringIntoViewSpec {
+class CalmScrolling(private val margin: Float) : BringIntoViewSpec {
     override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
         val end = offset + size
+        val room = margin.coerceAtMost(((containerSize - size) / 2f).coerceAtLeast(0f))
         return when {
             offset >= 0f && end <= containerSize -> 0f
             size >= containerSize -> offset
-            offset < 0 -> offset - size * 0.15f
-            else -> end - containerSize + size * 0.15f
+            offset < 0 -> offset - room
+            else -> end - containerSize + room
         }
     }
+}
+
+@Composable
+fun rememberCalmScrolling(): BringIntoViewSpec {
+    val density = LocalDensity.current
+    return remember(density) { CalmScrolling(with(density) { 72.dp.toPx() }) }
 }
 
 /** Never scrolls by itself: for a page that scrolls itself to what has focus. */

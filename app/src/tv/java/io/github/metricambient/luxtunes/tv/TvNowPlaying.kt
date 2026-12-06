@@ -216,7 +216,7 @@ fun NowPlayingPage(nav: TvNav, lib: TvLibrary) {
         val screen = maxHeight
         CompositionLocalProvider(LocalBringIntoViewSpec provides NoAutoScroll) {
             Column(Modifier.fillMaxSize().verticalScroll(scroll)) {
-                CompositionLocalProvider(LocalBringIntoViewSpec provides CalmScrolling) {
+                CompositionLocalProvider(LocalBringIntoViewSpec provides rememberCalmScrolling()) {
                     Row(
                         Modifier.fillMaxWidth().height(screen).padding(start = 72.dp, end = 72.dp, top = 40.dp, bottom = 48.dp),
                         verticalAlignment = Alignment.Bottom,
