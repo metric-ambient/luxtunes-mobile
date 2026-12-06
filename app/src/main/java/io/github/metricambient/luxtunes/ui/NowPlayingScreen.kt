@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -103,7 +104,26 @@ fun NowPlayingScreen(nav: NavHostController) {
     LaunchedEffect(track?.id) {
         if (track?.isVideo == true) nav.navigate(Routes.VIDEO) { popUpTo(Routes.NOW) { inclusive = true } }
     }
-    var overlay by remember { mutableStateOf(false) }
+    var overlay by remember { mutableStateOf(false) }       // the lyrics over the art
+    val hasLyrics = track != null && (track.lyrics != null || fileLyrics[track.id] != null || track.syncedLyrics != null)
+    var noLyricsAt by remember { mutableLongStateOf(0L) }     // when "No lyrics for this song" was last asked for
+    var noLyrics by remember { mutableStateOf(false) }
+    LaunchedEffect(noLyricsAt) {
+        if (noLyricsAt == 0L) return@LaunchedEffect
+        noLyrics = true
+        delay(1_500)
+        noLyrics = false
+    }
+    // Tapping the art (or the space around it): the lyrics, or a word that there are none.
+    val tapArt: () -> Unit = {
+        if (track != null) {
+            if (hasLyrics) {
+                overlay = !overlay
+            } else {
+                noLyricsAt = System.nanoTime()
+            }
+        }
+    }
     // Back (the arrow or the phone's) shrinks Now Playing into the floating player.
     BackHandler { Morph.close(nav) }
     var artShown by remember { mutableStateOf(true) }      // false when the window has no room for it
@@ -130,8 +150,9 @@ fun NowPlayingScreen(nav: NavHostController) {
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = { Morph.close(nav) }) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Lux.text)
+            // Get Info for the song (Back is the phone's own Back).
+            IconButton(onClick = { track?.let { Dialogs.show(DialogRequest.Info(listOf(it.id))) } }, enabled = track != null) {
+                Icon(Icons.Filled.Info, "Get Info", tint = Lux.text)
             }
             if (track != null) {
                 // A Radio Mix from this song (it carries on playing, first in the mix).
@@ -148,14 +169,16 @@ fun NowPlayingScreen(nav: NavHostController) {
                     Icon(Icons.AutoMirrored.Filled.PlaylistAdd, "Add to Playlist", tint = Lux.icon)
                 }
             }
-            // The queue opens over Now Playing, so Back comes back here.
-            IconButton(onClick = { nav.go(Routes.QUEUE) }) {
+            // The queue opens over Now Playing, so Back comes back here. While a Radio Mix
+            // plays, it is the Radio Mix screen instead.
+            val radio by app.radio.radio.collectAsState()
+            val onRadio = state.currentId != null && state.currentId in radio?.trackIds.orEmpty()
+            IconButton(onClick = { nav.go(if (onRadio) Routes.RADIO else Routes.QUEUE) }) {
                 Icon(Icons.AutoMirrored.Filled.QueueMusic, "Play Queue - Up Next", tint = Lux.icon)
             }
             val menu = mutableListOf<Pair<String, () -> Unit>>()
             if (track != null) {
                 menu += "Start Radio Mix from Song" to { startRadio(app, nav, "song", track) }
-                menu += "Get Info" to { Dialogs.show(DialogRequest.Info(listOf(track.id))) }
                 menu += "Go to Album" to { nav.upTo(track, album = true) }
                 menu += "Go to Artist" to { nav.upTo(track, album = false) }
                 menu += "Add to Playlist…" to { Dialogs.show(DialogRequest.AddToPlaylist(listOf(track.id))) }
@@ -173,16 +196,15 @@ fun NowPlayingScreen(nav: NavHostController) {
     }
     val titleBlock: @Composable () -> Unit = {
         // The song on its own line, artist / album below it
-        // With no room for the art, tapping here shows the rating instead.
-        val tap = if (!artShown && track != null) Modifier.clickable { overlay = !overlay } else Modifier
-        Column(Modifier.fillMaxWidth().then(tap).padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp)) {
+        Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp)) {
             ScrollingText(track?.displayName ?: "Not playing", Lux.text, 22.sp)
             if (track != null) ScrollingText("${track.artist} / ${track.album}", Lux.dim, 15.sp)
         }
     }
-    val ratingBar: @Composable (Modifier) -> Unit = { place ->
+    // The stars, always shown: with the controls, or on the art (shaded) when there is no room beside it.
+    val ratingBar: @Composable (Modifier, Boolean) -> Unit = { place, shaded ->
         if (track != null) Box(
-            place.background(Lux.shade).padding(vertical = 6.dp),
+            place.then(if (shaded) Modifier.background(Lux.shade) else Modifier).padding(vertical = 6.dp),
             contentAlignment = Alignment.Center,
         ) {
             // A tapped rating shows at once, before the library has caught up.
@@ -195,29 +217,33 @@ fun NowPlayingScreen(nav: NavHostController) {
     }
     // ratingInside: the rating sits on the art; otherwise the layout puts it full width elsewhere.
     val artwork: @Composable (Dp, Boolean) -> Unit = { size, ratingInside ->
-        // Art; tap it for the rating (and lyrics, when LuxTunes has them)
+        // Art; tap it for the lyrics
         Box(
             Modifier.size(size)
                 .onGloballyPositioned { Morph.nowArt = it.boundsInRoot() }
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
-                ) { if (track != null) overlay = !overlay },
+                ) { tapArt() },
         ) {
             Artwork(track, Modifier.fillMaxSize(), noteSize = minOf(220.dp, size * 0.6f))
-            if (overlay && track != null) {
-                val lyrics = track.lyrics ?: fileLyrics[track.id]
-                if (lyrics != null || track.syncedLyrics != null) {
-                    Box(Modifier.fillMaxSize().background(Lux.shade)) {
-                        // Room at the bottom for the stars only when they're on the art.
-                        LyricsView(
-                            track.id, lyrics, track.syncedLyrics, position, settings.followLyrics,
-                            bottomSpace = if (ratingInside) 64.dp else 0.dp,
-                        )
-                    }
+            if (overlay && track != null && hasLyrics) {
+                Box(Modifier.fillMaxSize().background(Lux.shade)) {
+                    // Room at the bottom for the stars only when they're on the art.
+                    LyricsView(
+                        track.id, track.lyrics ?: fileLyrics[track.id], track.syncedLyrics, position, settings.followLyrics,
+                        bottomSpace = if (ratingInside) 64.dp else 0.dp,
+                    )
                 }
-                if (ratingInside) ratingBar(Modifier.align(Alignment.BottomCenter).fillMaxWidth())
             }
+            if (noLyrics) {
+                Text(
+                    "No lyrics for this song", color = Lux.text, fontSize = 15.sp,
+                    modifier = Modifier.align(Alignment.Center).clip(RoundedCornerShape(12.dp)).background(Lux.shade)
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                )
+            }
+            if (ratingInside && track != null) ratingBar(Modifier.align(Alignment.BottomCenter).fillMaxWidth(), true)
         }
     }
     val controls: @Composable () -> Unit = {
@@ -271,12 +297,12 @@ fun NowPlayingScreen(nav: NavHostController) {
     }
 
     // Split screen and small windows: the art shrinks first, then goes; the controls always stay.
-    // Tapping the art, or the empty space around it, shows the lyrics (over the art) and the
-    // rating: in the empty space under the art when there's room, else on the art itself.
+    // Tapping the art, or the empty space around it, shows the lyrics over the art. The stars
+    // are always shown: with the controls, or (landscape, with no room there) on the art.
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val toggleOverlay = Modifier.clickable(
         interactionSource = remember { MutableInteractionSource() }, indication = null,
-    ) { if (track != null) overlay = !overlay }
+    ) { tapArt() }
     var sideRoom by remember { mutableStateOf(true) }        // landscape: room for the rating beside the art
     // Hidden while it opens out of the floating player (the card and art grow over it), then fades in.
     Column(Modifier.fillMaxSize().graphicsLayer { alpha = Morph.contentAlpha() }.background(Lux.background)) {
@@ -292,7 +318,7 @@ fun NowPlayingScreen(nav: NavHostController) {
                         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().then(toggleOverlay), contentAlignment = Alignment.BottomCenter) {
                             val room = maxHeight >= RATING_HEIGHT
                             SideEffect { sideRoom = room }
-                            if (overlay && room) ratingBar(Modifier.fillMaxWidth())
+                            if (room) ratingBar(Modifier.fillMaxWidth(), false)
                         }
                         WifiSyncBar(nav)
                         controls()
@@ -304,28 +330,21 @@ fun NowPlayingScreen(nav: NavHostController) {
             }
             bottomBar()
         } else {
-            titleBlock()
-            Spacer(Modifier.height(8.dp))
-            // Square, as big as fits: the full width on tall phones, smaller on short ones.
-            BoxWithConstraints(Modifier.fillMaxWidth().weight(1f).then(toggleOverlay)) {
-                val fits = minOf(maxWidth, maxHeight)
+            // The song, the art, the stars, the controls, and the position sit together at the
+            // bottom, evenly spaced; what room is left over stays empty at the top.
+            BoxWithConstraints(Modifier.fillMaxWidth().weight(1f).then(toggleOverlay), contentAlignment = Alignment.BottomCenter) {
+                val fits = minOf(maxWidth, maxHeight - TITLE_ROOM)
                 val showArt = fits >= MIN_ART
-                // Room under the art: the rating goes there. Otherwise on the art if it's big
-                // enough; otherwise the art shrinks to make room under it (or there's no rating).
-                val below = maxHeight - (if (showArt) fits else 0.dp) >= RATING_HEIGHT + 8.dp
-                val inside = !below && showArt && fits >= RATING_ART
-                val squeeze = !below && !inside && overlay && maxHeight - RATING_HEIGHT >= (if (showArt) MIN_ART else 0.dp)
-                val art = if (squeeze) minOf(maxWidth, maxHeight - RATING_HEIGHT) else fits
                 LaunchedEffect(showArt) { artShown = showArt }
                 Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                    if (showArt) artwork(art, inside)
-                    if (overlay && (below || squeeze)) {
-                        if (below) Spacer(Modifier.height(8.dp))
-                        ratingBar(Modifier.fillMaxWidth())
-                    }
+                    titleBlock()
+                    Spacer(Modifier.height(8.dp))
+                    if (showArt) artwork(fits, false)
                 }
             }
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(12.dp))
+            ratingBar(Modifier.fillMaxWidth(), false)
+            Spacer(Modifier.height(4.dp))
             WifiSyncBar(nav)
             controls()
             seekBar()
@@ -438,6 +457,8 @@ private fun SkipButton(icon: ImageVector, label: String, forward: Boolean, onTap
     }
 }
 
+/** The song's name and artist above the art. */
+private val TITLE_ROOM = 76.dp
 /** Below this the art isn't worth showing. */
 private val MIN_ART = 120.dp
 /** Art smaller than this gets the rating below it instead of on it. */

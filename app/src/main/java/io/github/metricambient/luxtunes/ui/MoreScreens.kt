@@ -198,17 +198,19 @@ private val HELP: List<Pair<String, String>> = listOf(
         "it, Play plays whatever screen you're on (a tab, an artist, an album, a playlist, or the " +
         "Radio Mix). The Shuffle switch next to it (lit while on) makes Play shuffle; each screen " +
         "remembers whether you had it on. Tapping the bar grows it into Now Playing, art and all; Back shrinks it back.\n\n" +
-        "In Now Playing, tap the album art (or the empty space around it) to see the lyrics and " +
-        "rate the song: the stars appear under the art when there's room, otherwise on it. " +
-        "Tap again to hide them. With timed lyrics from LuxTunes, the " +
+        "In Now Playing, the stars under the art rate the song. Tap the album art (or the empty " +
+        "space around it) to see the lyrics, and again to hide them; a song without lyrics says so. " +
+        "With timed lyrics from LuxTunes, the " +
         "line being sung lights up and stays in the middle (Settings → Appearance turns this off).\n\n" +
         "Shuffle and Repeat are next to the play button. Turning Shuffle off goes back to the " +
         "original order. When they're on, they light up with a dot underneath.\n\n" +
         "Hold down Previous or Next to rewind or fast-forward through the song.\n\n" +
         "Names too long to fit (song, artist, album, a page's title) scroll across after a few " +
         "seconds, then pause and go again.\n\n" +
-        "The bar at the bottom of Now Playing has Back, Radio Mix (a mix from the song), the " +
-        "sleep timer, the equalizer, Add to Playlist, the queue, and More (Get Info is there).\n\n" +
+        "The bar at the bottom of Now Playing has Get Info, Radio Mix (a mix from the song), the " +
+        "sleep timer, the equalizer, Add to Playlist, the queue (the Radio Mix while one plays), " +
+        "and More. To go back, use the phone's own Back. On album, artist, and playlist pages, " +
+        "the button at the left of the bar is Get Info for the page's songs.\n\n" +
         "Shuffle works as in LuxTunes: albums you've heard in the last two weeks come up early " +
         "less often, and songs you heard in the last two days (or this session) wait until " +
         "everything else has played. Albums and artists are kept well apart: in a big list, " +

@@ -94,6 +94,7 @@ internal fun Page(
     title: String?,
     tracks: List<Track>,
     radio: (() -> Unit)? = null,           // the Radio Mix button: a mix from this page (see PageBottomBar)
+    trim: Set<String> = emptySet(),        // More items this page leaves out
     content: LazyListScope.() -> Unit,
 ) {
     Column(Modifier.fillMaxSize()) {
@@ -102,7 +103,7 @@ internal fun Page(
             contentPadding = PaddingValues(bottom = LocalMiniSpace.current),
             content = content,
         )
-        PageBottomBar(nav, menu, title, tracks, radio)
+        PageBottomBar(nav, menu, title, tracks, radio, trim)
     }
 }
 
@@ -234,7 +235,11 @@ fun AlbumScreen(nav: NavHostController, key: String) {
         if (busy) ToggleChip(Icons.Filled.Close, "Cancel", "Stop checking or downloading podcasts") { Podcasts.cancel() }
         else ToggleChip(Icons.Filled.Refresh, "Refresh", "Get this podcast's new episodes") { PodcastUi.refreshOne(feedUrl) }
     })
-    Page(nav, menu, album.name, album.tracks, radio = { startRadio(app, nav, "album", album.tracks.first()) }) {
+    // Play and Shuffle are on the page itself.
+    Page(
+        nav, menu, album.name, album.tracks, radio = { startRadio(app, nav, "album", album.tracks.first()) },
+        trim = setOf("Play", "Shuffle", "Search", "Rescan Device"),
+    ) {
         pageTop(album.artTrack, album.name, info, maxArt = 176.dp, toggles = allEpisodes)
         itemsIndexed(shown, key = { _, t -> t.id }) { i, t ->
             // A podcast: a check once an episode is played. Podcasts, audiobooks, and TV
@@ -314,7 +319,7 @@ fun GroupScreen(nav: NavHostController, kind: String, name: String) {
         byAlbums = byAlbums,
         setByAlbums = { albums -> PlayChoices.setByAlbums(choiceKey, albums) },
     )
-    Page(nav, menu, artist.name, tracks, radio = startArtistRadio) {
+    Page(nav, menu, artist.name, tracks, radio = startArtistRadio, trim = setOf("Search", "Rescan Device")) {
         pageTop(artTrackOf(tracks), artist.name, info, maxArt = 140.dp) {
             // Each shows what a tap switches to.
             ToggleChip(

@@ -70,6 +70,7 @@ import androidx.compose.ui.unit.sp
 import androidx.navigation.NavHostController
 import kotlinx.coroutines.delay
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
@@ -373,12 +374,12 @@ fun MoreButton(items: List<MoreItem>, title: String? = null, named: Boolean = tr
 fun Menu.asMoreItems(): List<MoreItem> = map { (label, action) -> MoreItem(label, null, action) }
 
 /**
- * A page's bottom bar: Back at the left, More at the right (icons only; names are for the
- * main screen). With `tracks` (album, artist, and playlist pages), the same buttons as Now
+ * A page's bottom bar: Get Info for the page's songs at the left (Search on pages without
+ * songs; Back is the phone's own), More at the right (icons only; names are for the main
+ * screen). With `tracks` (album, artist, and playlist pages), the same buttons as Now
  * Playing's between them: Radio Mix, the sleep timer, the equalizer, Add to Playlist (for the
  * page's songs) and the queue. `radio` starts a Radio Mix from what the page shows (album,
- * artist); without it the Radio Mix button opens the Radio Mix screen. Get Info (for the
- * page's songs) is in More.
+ * artist); without it the Radio Mix button opens the Radio Mix screen.
  */
 @Composable
 fun PageBottomBar(
@@ -387,6 +388,7 @@ fun PageBottomBar(
     title: String? = null,
     tracks: List<Track>? = null,
     radio: (() -> Unit)? = null,
+    trim: Set<String> = emptySet(),          // More items this page leaves out
 ) {
     val app = app()
     val eq by app.repository.equalizer.collectAsState()
@@ -397,7 +399,20 @@ fun PageBottomBar(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        BarButton(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Lux.text, named = false) { nav.popBackStack() }
+        // At the left (Back is the phone's own Back): Get Info for the page's songs, or else Search.
+        val onSearch = nav.currentDestination?.route == Routes.SEARCH
+        val lead = when {
+            !tracks.isNullOrEmpty() -> "Get Info"
+            !onSearch -> "Search"
+            else -> null
+        }
+        when (lead) {
+            "Get Info" -> BarButton(Icons.Filled.Info, "Get Info", tint = Lux.text, named = false) {
+                Dialogs.show(DialogRequest.Info(tracks.orEmpty().map { it.id }))
+            }
+            "Search" -> BarButton(Icons.Filled.Search, "Search", tint = Lux.text, named = false) { nav.go(Routes.SEARCH) }
+            else -> Spacer(Modifier.size(48.dp))
+        }
         if (tracks != null) {
             val ids = tracks.map { it.id }
             IconButton(onClick = radio ?: { nav.go(Routes.RADIO) }) {
@@ -416,18 +431,15 @@ fun PageBottomBar(
         } else {
             Spacer(Modifier.weight(1f))
         }
-        // Get Info for the page's songs too, if the page's menu doesn't have it.
-        val info: Menu = if (!tracks.isNullOrEmpty() && menu.none { it.first == "Get Info" }) {
-            listOf("Get Info" to { Dialogs.show(DialogRequest.Info(tracks.map { it.id })) })
-        } else emptyList()
-        // Every page's More menu ends with Search (not on Search itself), Rescan Device, and Settings.
-        val labels = (menu + info).map { it.first }.toSet()
-        val onSearch = nav.currentDestination?.route == Routes.SEARCH
+        // Every page's More menu ends with Search (not on Search itself), Rescan Device, and
+        // Settings; what is at the left of the bar, and what the page leaves out, are not in it.
+        val labels = menu.map { it.first }.toSet()
         val end = listOfNotNull(
             MoreItem("Search") { nav.go(Routes.SEARCH) }.takeIf { !onSearch && "Search" !in labels },
             MoreItem("Rescan Device") { Notice.show("Looking for a new sync…"); app.repository.refreshAsync() }.takeIf { "Rescan Device" !in labels },
             MoreItem("Settings") { nav.go(Routes.SETTINGS) }.takeIf { "Settings" !in labels },
         )
-        MoreButton((menu + info).asMoreItems() + end, title, named = false)
+        val items = (menu.asMoreItems() + end).filter { it.label != lead && it.label !in trim }
+        MoreButton(items, title, named = false)
     }
 }
