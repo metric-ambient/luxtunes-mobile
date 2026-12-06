@@ -95,6 +95,9 @@ dependencies {
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
 
+    // The TV app streams from the paired computer over HTTPS (OkHttp, with its own certificates).
+    add("tvImplementation", "androidx.media3:media3-datasource-okhttp:1.5.1")
+
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")      // the real org.json for tests (Android's is a stub there)
 }

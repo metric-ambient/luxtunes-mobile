@@ -166,6 +166,8 @@ private val HELP: List<Pair<String, String>> = listOf(
         "came out after the newest one you have. While it runs, " +
         "it turns into Cancel.\n" +
         "• Settings: Podcast Settings (below).\n\n" +
+        "A number in a circle before a podcast's name is how many episodes were downloaded on the phone " +
+        "since you last opened it. Opening it clears the number.\n\n" +
         "Open a podcast to see its episodes. Beside All Episodes, Refresh gets the new episodes of " +
         "just that podcast.\n\n" +
         "Tap All Episodes to see every episode it offers, newest first:\n" +
@@ -351,9 +353,9 @@ private val HELP: List<Pair<String, String>> = listOf(
         "asks you to confirm installing it.",
     "LuxTunes on a TV" to
         "There's a separate LuxTunes app for Android TV and Google TV boxes, LuxTunes-TV.apk, on the " +
-        "same GitHub page. It will play your library streamed from LuxTunes on your computer, over your " +
-        "home network; for now it shows a made-up library to try its screens. This phone app never " +
-        "streams, and the two can be installed side by side.",
+        "same GitHub page. It plays your library streamed from LuxTunes on your computer, over your " +
+        "home network (pair it with TV Streaming in LuxTunes' Preferences → Network). This phone app " +
+        "never streams, and the two can be installed side by side.",
     "Something's not right" to
         "• No music: make sure the sync finished, then use Rescan Device in the main More menu or Settings.\n" +
         "• Plays or ratings didn't reach LuxTunes: open the app once after listening, before syncing.\n" +

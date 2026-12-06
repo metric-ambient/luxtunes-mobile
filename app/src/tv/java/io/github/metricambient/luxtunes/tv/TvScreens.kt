@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Book
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.MusicNote
@@ -70,6 +71,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import io.github.metricambient.luxtunes.BuildConfigInfo
 import io.github.metricambient.luxtunes.LuxTunesApp
 import io.github.metricambient.luxtunes.data.SourceFolder
@@ -85,6 +88,7 @@ import io.github.metricambient.luxtunes.ui.app
 import io.github.metricambient.luxtunes.ui.formatLength
 import io.github.metricambient.luxtunes.ui.formatTime
 import io.github.metricambient.luxtunes.ui.plural
+import io.github.metricambient.luxtunes.tv.streaming.StreamingLibrary
 import io.github.metricambient.luxtunes.tv.streaming.TvPairing
 import kotlinx.coroutines.flow.MutableStateFlow
 
@@ -95,7 +99,7 @@ private val RAIL_OPEN = 225.dp      // the side bar while it has focus
 fun TvRoot() {
     val app = app()
     val nav = remember { TvNav() }
-    val source = app.repository.source
+    val source by TvSources.current.collectAsState()
     val none = remember { MutableStateFlow(emptyList<Track>()) }
     val items by (source?.items ?: none).collectAsState()
     val lib = remember(items) { TvLibrary(items) }
@@ -113,13 +117,51 @@ fun TvRoot() {
                 is TvPage.Item -> app.repository.track(page.id)?.let { ItemPage(nav, lib, it, page.albumKey) } ?: Gone(nav)
                 is TvPage.Folder -> FolderPage(nav, page.id)
                 is TvPage.Playlist -> PlaylistPage(nav, page.id)
-                TvPage.NowPlaying -> NowPlayingPage(nav)
+                TvPage.NowPlaying -> NowPlayingPage(nav, lib)
                 TvPage.Video -> VideoPage(nav)
                 TvPage.Pair -> PairPage(nav)
             }
         }
+        (source as? StreamingLibrary)?.let { StreamingStatus(nav, it, empty = items.isEmpty()) }
     }
     UpdateDialogs()
+}
+
+/** Loading the library, or the computer cannot be reached, or no longer knows this TV. */
+@Composable
+private fun StreamingStatus(nav: TvNav, library: StreamingLibrary, empty: Boolean) {
+    val status by library.status.collectAsState()
+    var dismissed by remember(status) { mutableStateOf(false) }
+    val name = library.computer.name
+    when (val s = status) {
+        StreamingLibrary.Status.Loading -> if (empty) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text("Loading the library from “$name”…", color = TvColors.second, fontSize = 18.sp)
+            }
+        }
+        StreamingLibrary.Status.Unreachable -> if (!dismissed) AlertDialog(
+            onDismissRequest = { dismissed = true },
+            title = { Text("Cannot reach “$name”.") },
+            text = { Text("Open LuxTunes on it, and check that TV Streaming is on in Preferences → Network.") },
+            confirmButton = { TextButton(onClick = { library.refresh() }) { Text("Try Again") } },
+            dismissButton = { TextButton(onClick = { dismissed = true; nav.go(TvPage.Pair) }) { Text("Choose Another Computer") } },
+        )
+        StreamingLibrary.Status.Forgotten -> if (!dismissed) AlertDialog(
+            onDismissRequest = { dismissed = true },
+            title = { Text("“$name” no longer knows this TV.") },
+            text = { Text("Pair it again: on the computer, open LuxTunes and choose Preferences → Network → Pair a TV….") },
+            confirmButton = { TextButton(onClick = { dismissed = true; TvPairing.forget(); nav.go(TvPage.Pair) }) { Text("Pair Again") } },
+            dismissButton = { TextButton(onClick = { dismissed = true }) { Text("Not Now") } },
+        )
+        is StreamingLibrary.Status.Failed -> if (!dismissed) AlertDialog(
+            onDismissRequest = { dismissed = true },
+            title = { Text("The library could not be loaded.") },
+            text = { Text("“$name” answered something this app does not understand (${s.why}). Update LuxTunes on the computer and this app.") },
+            confirmButton = { TextButton(onClick = { library.refresh() }) { Text("Try Again") } },
+            dismissButton = { TextButton(onClick = { dismissed = true }) { Text("Close") } },
+        )
+        StreamingLibrary.Status.Ready -> {}
+    }
 }
 
 /** Something that is no longer in the library: go back. */
@@ -410,7 +452,7 @@ private fun PlaylistGrid(nav: TvNav, parent: String?, folders: List<SourceFolder
  */
 @Composable
 private fun ListPage(
-    page: String, cover: Track?, title: String, line: String, tracks: List<Track>,
+    nav: TvNav, page: String, cover: Track?, title: String, line: String, tracks: List<Track>,
     dates: Boolean = false, onPlay: (Int) -> Unit, onShuffle: (() -> Unit)?,
 ) {
     val app = app()
@@ -430,7 +472,7 @@ private fun ListPage(
         }
         LazyColumn(Modifier.weight(1f)) {
             itemsIndexed(tracks, key = { _, t -> t.id }) { i, t ->
-                TrackRow(t, playing = state.currentId == t.id, focus = focus, second = if (dates) dateOf(t) else null) { onPlay(i) }
+                TrackRow(nav, t, playing = state.currentId == t.id, focus = focus, second = if (dates) dateOf(t) else null) { onPlay(i) }
             }
         }
     }
@@ -445,9 +487,14 @@ private fun dateOf(t: Track): String? = (t.raw["release_date"] as? String)?.take
 
 /** A line in a list: the name (accent while playing), and for long items a dot, a bar, or grey once watched. */
 @Composable
-private fun TrackRow(t: Track, playing: Boolean, focus: PageFocus, second: String? = null, onClick: () -> Unit) {
+private fun TrackRow(nav: TvNav, t: Track, playing: Boolean, focus: PageFocus, second: String? = null, onClick: () -> Unit) {
     val repo = app().repository
-    TvFocusable(onClick, Modifier.fillMaxWidth().padding(vertical = 1.dp), focus, t.id, grow = 1.02f) { focused ->
+    var menu by remember { mutableStateOf(false) }
+    if (menu) SongMenu(nav, t) { menu = false }
+    TvFocusable(
+        onClick, Modifier.fillMaxWidth().padding(vertical = 1.dp), focus, t.id, grow = 1.02f,
+        onLongClick = if (t.isVideo) null else ({ menu = true }),
+    ) { focused ->
         Row(
             Modifier.fillMaxWidth().background(if (focused) TvColors.focus else Color.Transparent).padding(horizontal = 15.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -488,7 +535,7 @@ private fun AlbumPage(nav: TvNav, album: TvAlbum) {
         else -> listOfNotNull(album.artist, album.first.year.takeIf { it > 0 }?.toString()).joinToString(" · ")
     }
     ListPage(
-        "Album:${album.key}", album.first, album.name, line, tracks,
+        nav, "Album:${album.key}", album.first, album.name, line, tracks,
         dates = album.kind == "podcast",
         onPlay = { play(app, nav, tracks, it) },
         onShuffle = if (album.kind == "music") ({ shuffle(app, nav, tracks) }) else null,
@@ -503,7 +550,7 @@ private fun PlaylistPage(nav: TvNav, id: String) {
     val playlist = playlists.firstOrNull { it.id == id } ?: return Gone(nav)
     val tracks = playlist.trackIds.mapNotNull { app.repository.track(it) }
     ListPage(
-        "Playlist:$id", tracks.firstOrNull(), playlist.name, plural(tracks.size, "song"), tracks,
+        nav, "Playlist:$id", tracks.firstOrNull(), playlist.name, plural(tracks.size, "song"), tracks,
         onPlay = { play(app, nav, tracks, it) }, onShuffle = { shuffle(app, nav, tracks) },
     )
 }
@@ -577,7 +624,7 @@ private fun ShowPage(nav: TvNav, show: TvShow) {
             }
             LazyColumn {
                 itemsIndexed(chosen.tracks, key = { _, t -> t.id }) { i, t ->
-                    TrackRow(t, playing = state.currentId == t.id, focus = focus) { play(app, nav, chosen.tracks, i) }
+                    TrackRow(nav, t, playing = state.currentId == t.id, focus = focus) { play(app, nav, chosen.tracks, i) }
                 }
             }
         }
@@ -657,7 +704,7 @@ private fun SearchSection(nav: TvNav, entry: SectionEntry, autoFocus: Boolean) {
         val songs = found.filter { it.mediaKind == "music" }
         LazyColumn(Modifier.padding(top = 12.dp)) {
             items(found, key = { it.id }) { t ->
-                TrackRow(t, playing = state.currentId == t.id, focus = focus, second = "${t.artist} · ${t.album}") {
+                TrackRow(nav, t, playing = state.currentId == t.id, focus = focus, second = "${t.artist} · ${t.album}") {
                     when {
                         t.isVideo -> nav.go(TvPage.Item(t.id, null))
                         t.mediaKind == "music" -> play(app, nav, songs, songs.indexOf(t))
@@ -683,6 +730,7 @@ private fun SettingsSection(nav: TvNav, entry: SectionEntry, autoFocus: Boolean)
     val settings by app.prefs.settings.collectAsState()
     val computer by TvPairing.paired.collectAsState()
     var forgetting by remember { mutableStateOf(false) }
+    var picking by remember { mutableStateOf(false) }
     val focus = sectionFocus("Settings", listOf("pair", "accent", "updates", "about"), entry, autoFocus)
     var message by remember { mutableStateOf<Pair<String, String>?>(null) }
     val accentName = ACCENTS.firstOrNull { it.second == settings.colors.accent }?.first ?: "Custom"
@@ -700,11 +748,7 @@ private fun SettingsSection(nav: TvNav, entry: SectionEntry, autoFocus: Boolean)
                 }
             }
             SettingRow("Accent Color", "Used for what is playing and what is chosen", accentName, focus, "accent") {
-                val i = ACCENTS.indexOfFirst { it.second == settings.colors.accent }
-                val nextColor = ACCENTS[(i + 1) % ACCENTS.size].second
-                app.prefs.update { st ->
-                    st.copy(themeColors = st.themeColors + (ThemeStyle.MATERIAL to st.colors.copy(accent = nextColor)))
-                }
+                picking = true
             }
             SettingRow("Check for Updates", "This copy: ${BuildConfigInfo.versionName(context)}", null, focus, "updates") {
                 UpdateCheck.start()
@@ -725,6 +769,12 @@ private fun SettingsSection(nav: TvNav, entry: SectionEntry, autoFocus: Boolean)
             confirmButton = { TextButton(onClick = { TvPairing.forget(); forgetting = false }) { Text("Forget This Computer") } },
             dismissButton = { TextButton(onClick = { forgetting = false }) { Text("Cancel") } },
         )
+    }
+    if (picking) {
+        AccentPanel(settings.colors.accent, close = { picking = false }) { color ->
+            app.prefs.update { st -> st.copy(themeColors = st.themeColors + (ThemeStyle.MATERIAL to st.colors.copy(accent = color))) }
+            picking = false
+        }
     }
     message?.let { (title, text) ->
         AlertDialog(
@@ -748,6 +798,40 @@ private fun SettingRow(title: String, line: String, value: String?, focus: PageF
                 Text(line, fontSize = 12.sp, color = if (focused) Color.DarkGray else TvColors.second)
             }
             if (value != null) Text(value, fontSize = 14.sp, color = if (focused) Color.DarkGray else TvColors.second)
+        }
+    }
+}
+
+/** The accent colors, in a panel on the right side; OK picks one, Back leaves it as it was. */
+@Composable
+private fun AccentPanel(current: Int, close: () -> Unit, pick: (Int) -> Unit) {
+    Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterEnd) {
+            val chosen = ACCENTS.firstOrNull { it.second == current }?.first ?: ACCENTS.first().first
+            val focus = rememberPageFocus("Accent:$chosen", listOf(chosen) + ACCENTS.map { it.first })
+            Column(
+                Modifier.fillMaxHeight().width(300.dp).background(TvColors.rail).padding(horizontal = 18.dp, vertical = 36.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text("Accent Color", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(start = 12.dp, bottom = 10.dp))
+                for ((name, color) in ACCENTS) {
+                    TvFocusable({ pick(color) }, Modifier.fillMaxWidth(), focus, name, shape = RoundedCornerShape(50), grow = 1.03f) { focused ->
+                        Row(
+                            Modifier.fillMaxWidth().background(if (focused) TvColors.focus else Color.Transparent)
+                                .padding(horizontal = 12.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(Modifier.size(24.dp).clip(CircleShape).background(Color(color)))
+                            Text(name, fontSize = 16.sp, color = if (focused) TvColors.onFocus else Color.White,
+                                fontWeight = if (color == current) FontWeight.Bold else FontWeight.Normal,
+                                modifier = Modifier.padding(start = 14.dp).weight(1f))
+                            if (color == current) Icon(Icons.Filled.Check, "Chosen", tint = if (focused) TvColors.onFocus else Color.White,
+                                modifier = Modifier.size(20.dp))
+                        }
+                    }
+                }
+            }
         }
     }
 }

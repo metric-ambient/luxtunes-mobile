@@ -58,11 +58,8 @@ fun PairPage(nav: TvNav) {
             val done = paired
             if (done != null) {
                 Text("Paired with “$done”.", color = Color.White, fontSize = 17.sp)
-                Text(
-                    "Streaming your library from it is not in this version of LuxTunes for TV yet. " +
-                        "Until then, the example library stays.",
-                    color = TvColors.second, fontSize = 14.sp,
-                )
+                Text("Its library is loading. LuxTunes on the computer needs to stay open while you watch or listen.",
+                    color = TvColors.second, fontSize = 14.sp)
                 Row(Modifier.padding(top = 8.dp)) { TvButton("Done", { nav.back() }, focus = focus, key = "done") }
                 return@Column
             }
@@ -119,6 +116,7 @@ private fun messageFor(result: TvPairing.Result, address: String): String = when
             "Preferences → Network → Pair a TV…, then check the address."
     TvPairing.Result.Mismatch ->
         "The computer at that address could not prove it showed this code, so nothing was saved. Check the address and the code."
+    TvPairing.Result.NotATv -> "This device cannot be paired as a TV."
     TvPairing.Result.NewerProtocol ->
         "LuxTunes on the computer and this app need to be the same version of TV streaming. Update both."
     is TvPairing.Result.Failed -> "Pairing did not work (${result.why})."

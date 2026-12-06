@@ -1,0 +1,84 @@
+package io.github.metricambient.luxtunes.tv
+
+import android.content.Context
+import android.widget.Toast
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import io.github.metricambient.luxtunes.LuxTunesApp
+import io.github.metricambient.luxtunes.data.GenreCatalogue
+import io.github.metricambient.luxtunes.data.RadioMix
+import io.github.metricambient.luxtunes.data.Track
+import io.github.metricambient.luxtunes.ui.app
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+private val scope = MainScope()
+
+/** A Radio Mix from this song, made from the TV's library, played at once. */
+fun startTvRadio(app: LuxTunesApp, nav: TvNav, context: Context, seed: Track) {
+    val items = app.repository.source?.items?.value.orEmpty()
+    scope.launch {
+        val tracks = withContext(Dispatchers.Default) {
+            runCatching {
+                val input = RadioMix.Input(items, emptyList(), emptyMap(), GenreCatalogue.get(context))
+                val byId = items.associateBy { it.id }
+                RadioMix.start(input, "song", seed).trackIds.mapNotNull { byId[it] }
+            }.getOrDefault(emptyList())
+        }
+        if (tracks.size < 2) {
+            Toast.makeText(context, "No related songs found.", Toast.LENGTH_SHORT).show()
+            return@launch
+        }
+        val playing = app.player.state.value.currentId
+        if (playing != null && tracks.any { it.id == playing }) app.player.replaceAround(tracks) else app.player.play(tracks)
+        nav.go(TvPage.NowPlaying)
+    }
+}
+
+/** Add to Queue: plays after the current song and anything queued before it. */
+fun addToTvQueue(app: LuxTunesApp, context: Context, t: Track) {
+    app.player.addToQueue(listOf(t))
+    Toast.makeText(context, "Added to the queue.", Toast.LENGTH_SHORT).show()
+}
+
+/** The small menu a long press of OK on a song opens. */
+@Composable
+fun SongMenu(nav: TvNav, t: Track, close: () -> Unit) {
+    val app = app()
+    val context = LocalContext.current
+    Dialog(onDismissRequest = close) {
+        val focus = rememberPageFocus("Menu:${t.id}", listOf("radio", "queue"))
+        Column(
+            Modifier.width(320.dp).background(TvColors.row, RoundedCornerShape(14.dp)).padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(t.displayName, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 2,
+                overflow = TextOverflow.Ellipsis)
+            Text(t.artist, color = TvColors.second, fontSize = 13.sp, maxLines = 1)
+            Box(Modifier.padding(top = 4.dp)) {}
+            if (t.mediaKind == "music") {
+                TvButton("Start Radio Mix from This Song", { close(); startTvRadio(app, nav, context, t) },
+                    Modifier.fillMaxWidth(), focus = focus, key = "radio")
+            }
+            TvButton("Add to Queue", { close(); addToTvQueue(app, context, t) }, Modifier.fillMaxWidth(), focus = focus, key = "queue")
+        }
+    }
+}

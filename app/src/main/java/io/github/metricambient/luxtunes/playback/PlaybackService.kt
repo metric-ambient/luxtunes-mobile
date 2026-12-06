@@ -15,7 +15,11 @@ import androidx.media3.common.Player
 import androidx.media3.common.Tracks
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
@@ -108,7 +112,12 @@ class PlaybackService : MediaLibraryService() {
                 /* handleAudioFocus = */ false,         // AudioFocusKeeper does it (Audio Priority)
             )
             .setHandleAudioBecomingNoisy(main)       // pause when headphones are unplugged
-            .setWakeMode(if (main) C.WAKE_MODE_LOCAL else C.WAKE_MODE_NONE)    // keep going with the screen off
+            // Keep going with the screen off (and the network up, for a streamed library).
+            .setWakeMode(if (!main) C.WAKE_MODE_NONE else if (Device.IS_TV) C.WAKE_MODE_NETWORK else C.WAKE_MODE_LOCAL)
+            // Files from a library elsewhere (the TV's paired computer) open through that library.
+            .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(this, DataSource.Factory {
+                (repository.source?.dataSources ?: DefaultHttpDataSource.Factory()).createDataSource()
+            })))
             .build()
     }
 

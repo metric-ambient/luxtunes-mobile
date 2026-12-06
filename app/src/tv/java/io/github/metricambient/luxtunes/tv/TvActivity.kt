@@ -22,8 +22,8 @@ class TvActivity : ComponentActivity() {
         // The TV has one look: Material grey.
         app.prefs.update { if (it.themeStyle == ThemeStyle.MATERIAL) it else it.copy(themeStyle = ThemeStyle.MATERIAL) }
         TvPairing.load(applicationContext)
-        // The library the screens show.
-        if (app.repository.source == null) app.repository.source = DemoLibrary(applicationContext)
+        // The library the screens show: the paired computer's, or the example library.
+        TvSources.start(applicationContext, app.repository)
         // The screen stays on while something plays.
         lifecycleScope.launch {
             app.player.state.map { it.isPlaying }.distinctUntilChanged().collect { playing ->
@@ -37,6 +37,7 @@ class TvActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         app.player.connect()
+        TvSources.refresh()
     }
 
     override fun onStop() {

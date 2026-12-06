@@ -65,6 +65,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -214,6 +215,8 @@ fun AlbumScreen(nav: NavHostController, key: String) {
     val feeds by Podcasts.feeds.collectAsState()
     val episodeFeeds by Podcasts.episodeFeeds.collectAsState()
     val feedUrl = if (album.tracks.first().mediaKind == "podcast") PodcastUi.feedFor(album, feeds, episodeFeeds) else null
+    // Opening the podcast clears its new-episodes dot on the Podcasts tab.
+    LaunchedEffect(feedUrl) { feedUrl?.let { Podcasts.seen(it) } }
     app.repository.placesChanged.collectAsState().value     // read here, so the list redraws as places change
     // A podcast's episodes: newest first (by when each came out, else when it was added).
     val dates by Podcasts.episodeDates.collectAsState()

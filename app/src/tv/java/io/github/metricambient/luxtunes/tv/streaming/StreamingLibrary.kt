@@ -1,0 +1,345 @@
+package io.github.metricambient.luxtunes.tv.streaming
+
+import android.content.Context
+import android.net.Uri
+import android.util.Log
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.datasource.okhttp.OkHttpDataSource
+import coil.ImageLoader
+import coil.decode.ImageSource
+import coil.fetch.FetchResult
+import coil.fetch.Fetcher
+import coil.fetch.SourceResult
+import coil.request.ImageRequest
+import coil.request.Options
+import io.github.metricambient.luxtunes.data.LibrarySource
+import io.github.metricambient.luxtunes.data.SourceFolder
+import io.github.metricambient.luxtunes.data.SourcePlaylist
+import io.github.metricambient.luxtunes.data.Track
+import io.github.metricambient.luxtunes.data.trackOf
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import okio.FileSystem
+import okio.Path.Companion.toOkioPath
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.io.IOException
+import java.net.URLEncoder
+import java.security.SecureRandom
+import java.time.Instant
+import java.time.temporal.ChronoUnit
+import javax.net.ssl.SSLException
+
+/**
+ * The paired computer's library, streamed over the home network (TV streaming protocol 1):
+ * the list of items, their art, and their files, with plays, skips, places, and ratings
+ * sent back as they happen (kept and sent later when the computer cannot be reached).
+ */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+class StreamingLibrary(context: Context, val computer: PairedComputer) : LibrarySource {
+    private val appContext = context.applicationContext
+    private val client = TvPairing.client(computer)
+    private val base = "https://${computer.address}:${computer.port}/tv/v1"
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val cacheFile = File(appContext.filesDir, "tv-library.json")
+    private val eventsFile = File(appContext.filesDir, "tv-events.json")
+    private val artDir = File(appContext.cacheDir, "tv-art").apply { mkdirs() }
+
+    override val name: String get() = computer.name
+
+    /** How the library is doing: what the screens show besides the items. */
+    sealed interface Status {
+        data object Loading : Status
+        data object Ready : Status
+        data object Unreachable : Status
+        data object Forgotten : Status
+        data class Failed(val why: String) : Status
+    }
+
+    private val _status = MutableStateFlow<Status>(Status.Loading)
+    val status: StateFlow<Status> = _status.asStateFlow()
+
+    private val _items = MutableStateFlow<List<Track>>(emptyList())
+    override val items: StateFlow<List<Track>> = _items.asStateFlow()
+    private val _playlists = MutableStateFlow<List<SourcePlaylist>>(emptyList())
+    override val playlists: StateFlow<List<SourcePlaylist>> = _playlists.asStateFlow()
+    private val _folders = MutableStateFlow<List<SourceFolder>>(emptyList())
+    override val folders: StateFlow<List<SourceFolder>> = _folders.asStateFlow()
+
+    @Volatile private var byId: Map<String, Track> = emptyMap()
+    @Volatile private var version: String? = null
+    private val loading = Mutex()
+
+    init {
+        scope.launch {
+            // Last time's library first, so the screens fill at once; then what changed.
+            runCatching { if (cacheFile.isFile) take(JSONObject(cacheFile.readText())) }
+            loadEvents()
+            refresh()
+        }
+    }
+
+    /** Ask the computer for the library (only what changed is sent again), and send waiting events. */
+    fun refresh() {
+        scope.launch {
+            loading.withLock {
+                if (byId.isEmpty()) _status.value = Status.Loading
+                try {
+                    val since = version?.let { "?since=" + URLEncoder.encode(it, "UTF-8") }.orEmpty()
+                    val (code, text) = get("$base/library$since")
+                    when (code) {
+                        200 -> {
+                            val json = JSONObject(text)
+                            if (!json.optBoolean("unchanged", false)) {
+                                take(json)
+                                runCatching {
+                                    val part = File(cacheFile.path + ".part")
+                                    part.writeText(text)
+                                    part.renameTo(cacheFile)
+                                }
+                            }
+                            _status.value = Status.Ready
+                            sendEvents()
+                        }
+                        403 -> _status.value = Status.Forgotten
+                        else -> _status.value = Status.Failed("library $code")
+                    }
+                } catch (e: Exception) {
+                    _status.value = failure(e)
+                }
+            }
+        }
+    }
+
+    private fun failure(e: Exception): Status = when (e) {
+        // The computer no longer accepts this TV's certificate (or is not the paired one).
+        is SSLException -> Status.Forgotten
+        is IOException -> Status.Unreachable
+        else -> Status.Failed(e.message ?: e.javaClass.simpleName)
+    }
+
+    /** The library's JSON: items, playlists, and folders, replacing what was there. */
+    private fun take(json: JSONObject) {
+        val list = ArrayList<Track>()
+        val items = json.optJSONArray("items") ?: JSONArray()
+        for (i in 0 until items.length()) {
+            val o = items.optJSONObject(i) ?: continue
+            trackOf(fields(o))?.let(list::add)
+        }
+        val playlists = ArrayList<SourcePlaylist>()
+        val pl = json.optJSONArray("playlists") ?: JSONArray()
+        for (i in 0 until pl.length()) {
+            val o = pl.optJSONObject(i) ?: continue
+            val ids = o.optJSONArray("items") ?: JSONArray()
+            playlists += SourcePlaylist(
+                o.optString("id"), o.optString("name"),
+                if (o.isNull("folder")) null else o.optString("folder").ifBlank { null },
+                (0 until ids.length()).map { ids.optString(it) },
+            )
+        }
+        val folders = ArrayList<SourceFolder>()
+        val fl = json.optJSONArray("folders") ?: JSONArray()
+        for (i in 0 until fl.length()) {
+            val o = fl.optJSONObject(i) ?: continue
+            folders += SourceFolder(o.optString("id"), o.optString("name"),
+                if (o.isNull("parent")) null else o.optString("parent").ifBlank { null })
+        }
+        byId = list.associateBy { it.id }
+        _items.value = list
+        _playlists.value = playlists
+        _folders.value = folders
+        version = json.optString("version").ifBlank { null }
+    }
+
+    /** One item's fields, as library.db has them (numbers as Long); its "path" is its id (there are no paths). */
+    private fun fields(o: JSONObject): Map<String, Any?> {
+        val m = HashMap<String, Any?>()
+        for (k in o.keys()) {
+            m[k] = when (val v = o.opt(k)) {
+                null, JSONObject.NULL -> null
+                is Int -> v.toLong()
+                is Long -> v
+                is Double -> if (v == Math.floor(v) && !v.isInfinite()) v.toLong() else v
+                is Boolean -> v
+                is Number -> v.toLong()
+                else -> v.toString()
+            }
+        }
+        m["path"] = m["id"]
+        return m
+    }
+
+    override fun track(id: String): Track? = byId[id]
+
+    private fun itemUrl(kind: String, id: String) = "$base/$kind/" + URLEncoder.encode(id, "UTF-8")
+
+    private fun hasArt(t: Track) = t.raw["artwork"] != false
+
+    override fun mediaItem(t: Track): MediaItem {
+        val meta = MediaMetadata.Builder()
+            .setTitle(t.displayName)
+            .setArtist(t.artist)
+            .setAlbumTitle(t.album)
+            .setAlbumArtist(t.albumArtist)
+        // The TV's "now playing" card shows the art; it is fetched here (off the screen's thread).
+        if (hasArt(t)) artFile(t.id, 512)?.let { runCatching { meta.setArtworkData(it.readBytes(), MediaMetadata.PICTURE_TYPE_FRONT_COVER) } }
+        return MediaItem.Builder()
+            .setMediaId(t.id)
+            .setUri(Uri.parse(itemUrl("media", t.id)))
+            .setMediaMetadata(meta.build())
+            .build()
+    }
+
+    override val dataSources = OkHttpDataSource.Factory(client)
+
+    // ---- Art -----------------------------------------------------------------------------------
+
+    /** What the picture loader is given: an item's art at a size. */
+    data class Art(val id: String, val size: Int)
+
+    override fun artwork(t: Track, size: Int): Any? {
+        if (!hasArt(t)) return null
+        val px = if (size > 256) 512 else 256
+        return ImageRequest.Builder(appContext)
+            .data(Art(t.id, px))
+            .fetcherFactory(ArtFactory())
+            .memoryCacheKey("tv-art:${t.id}:$px")
+            .build()
+    }
+
+    private inner class ArtFactory : Fetcher.Factory<Art> {
+        override fun create(data: Art, options: Options, imageLoader: ImageLoader): Fetcher = object : Fetcher {
+            override suspend fun fetch(): FetchResult {
+                val file = withContext(Dispatchers.IO) { artFile(data.id, data.size) } ?: throw IOException("no artwork")
+                return SourceResult(ImageSource(file.toOkioPath(), FileSystem.SYSTEM), null, coil.decode.DataSource.DISK)
+            }
+        }
+    }
+
+    /** The item's art, fetched once and kept in the cache folder (null: none, or not reachable). */
+    private fun artFile(id: String, size: Int): File? {
+        val name = id.filter { it.isLetterOrDigit() }.take(40)
+        val file = File(artDir, "${name}_$size")
+        if (file.isFile && file.length() > 0) return file
+        return try {
+            val request = Request.Builder().url("${itemUrl("art", id)}?size=$size").build()
+            client.newCall(request).execute().use { r ->
+                if (r.code != 200) return null
+                val bytes = r.body?.bytes() ?: return null
+                val part = File(file.path + ".part")
+                part.writeBytes(bytes)
+                part.renameTo(file)
+                file
+            }
+        } catch (e: IOException) {
+            null
+        }
+    }
+
+    // ---- Requests --------------------------------------------------------------------------
+
+    private fun get(url: String): Pair<Int, String> =
+        client.newCall(Request.Builder().url(url).build()).execute().use { r -> r.code to (r.body?.string().orEmpty()) }
+
+    // ---- Events ----------------------------------------------------------------------------
+
+    private val events = ArrayList<JSONObject>()
+    private var sending: Job? = null
+
+    override fun played(id: String) = add(JSONObject().put("type", "play").put("id", id))
+    override fun skipped(id: String) = add(JSONObject().put("type", "skip").put("id", id))
+    override fun rated(id: String, rating: Int) = add(JSONObject().put("type", "rating").put("id", id).put("rating", rating))
+
+    override fun place(id: String, ms: Long, flush: Boolean) {
+        if (track(id)?.remembersPlace != true) return
+        synchronized(events) {
+            // Only the latest place of an item is worth sending.
+            events.removeAll { it.optString("type") == "position" && it.optString("id") == id }
+        }
+        add(JSONObject().put("type", "position").put("id", id).put("ms", ms), soon = flush)
+    }
+
+    /** Each event gets its own random id when it happens, so a repeat after a lost answer counts once. */
+    private fun add(event: JSONObject, soon: Boolean = true) {
+        val random = ByteArray(16).also { SecureRandom().nextBytes(it) }
+        event.put("event", android.util.Base64.encodeToString(random, android.util.Base64.NO_WRAP))
+            .put("at", Instant.now().truncatedTo(ChronoUnit.SECONDS).toString())
+        synchronized(events) { events += event }
+        scope.launch { saveEvents() }
+        scheduleSend(if (soon) 2_000L else 30_000L)
+    }
+
+    private fun scheduleSend(after: Long) {
+        if (sending?.isActive == true && after > 2_000L) return
+        sending?.cancel()
+        sending = scope.launch {
+            delay(after)
+            sendEvents()
+        }
+    }
+
+    /** Send what is waiting, 500 at a time; on a 200 those are done with, whatever was accepted. */
+    private suspend fun sendEvents() {
+        while (true) {
+            val batch = synchronized(events) { events.take(500) }
+            if (batch.isEmpty()) return
+            val body = JSONObject().put("events", JSONArray(batch)).toString()
+                .toRequestBody("application/json; charset=utf-8".toMediaType())
+            try {
+                val code = client.newCall(Request.Builder().url("$base/events").post(body).build()).execute().use { it.code }
+                when (code) {
+                    200 -> {
+                        synchronized(events) { events.removeAll { e -> batch.any { it === e } } }
+                        saveEvents()
+                    }
+                    403 -> { _status.value = Status.Forgotten; return }
+                    else -> return
+                }
+            } catch (e: Exception) {
+                Log.i("TvStreaming", "events not sent: $e")
+                return              // kept; sent with the next event or the next refresh
+            }
+        }
+    }
+
+    private fun loadEvents() {
+        runCatching {
+            if (!eventsFile.isFile) return
+            val list = JSONArray(eventsFile.readText())
+            synchronized(events) {
+                for (i in 0 until list.length()) list.optJSONObject(i)?.let(events::add)
+            }
+        }
+    }
+
+    private fun saveEvents() {
+        runCatching {
+            val text = synchronized(events) { JSONArray(events).toString() }
+            val part = File(eventsFile.path + ".part")
+            part.writeText(text)
+            part.renameTo(eventsFile)
+        }
+    }
+
+    /** Forget This Computer: what was kept from it goes too. */
+    fun clear() {
+        scope.launch {
+            runCatching { cacheFile.delete(); eventsFile.delete(); artDir.listFiles()?.forEach { it.delete() } }
+        }
+    }
+}

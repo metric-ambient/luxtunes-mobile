@@ -12,6 +12,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
+import okhttp3.ConnectionSpec
+import okhttp3.OkHttpClient
+import okhttp3.TlsVersion
 import org.json.JSONObject
 import java.io.IOException
 import java.math.BigInteger
@@ -28,6 +31,7 @@ import java.security.cert.CertificateException
 import java.security.cert.X509Certificate
 import java.security.spec.ECGenParameterSpec
 import java.util.Date
+import java.util.concurrent.TimeUnit
 import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLEngine
@@ -102,6 +106,7 @@ object TvPairing {
         data object NotReachable : Result
         data object Mismatch : Result
         data object NewerProtocol : Result
+        data object NotATv : Result
         data class Failed(val why: String) : Result
     }
 
@@ -126,7 +131,9 @@ object TvPairing {
             when (start.first) {
                 200 -> {}
                 409 -> return@withContext Result.NotPairing
-                400 -> return@withContext if (start.second.optString("error") == "protocol") Result.NewerProtocol else Result.Failed("start 400")
+                403 -> return@withContext if (start.second.optString("error") == "not a tv") Result.NotATv else Result.Failed("start 403")
+                400 -> return@withContext if (start.second.optString("error") == "protocol") Result.NewerProtocol
+                    else Result.Failed(start.second.optString("error").ifBlank { "start 400" })
                 else -> return@withContext Result.Failed("start ${start.first}")
             }
             val fpComputer = seen.fingerprint ?: return@withContext Result.Mismatch
@@ -135,7 +142,8 @@ object TvPairing {
             val nonceComputer = unb64(s.getString("nonce"))
             val salt = unb64(s.getString("salt"))
             val iterations = s.getInt("iterations").coerceIn(10_000, 10_000_000)
-            val name = s.optString("computer").trim().take(100).ifEmpty { "Your computer" }
+            // The computer's name comes only with its proof; until then it is known by its address.
+            val name = host
 
             val k = PairingMath.key(code, salt, iterations)
             val t = PairingMath.transcript(fpComputer, fpTv, nonceTv, nonceComputer)
@@ -167,6 +175,31 @@ object TvPairing {
     }
 
     const val DEFAULT_PORT = 52790
+
+    /** HTTPS to the paired computer: TLS 1.3 with the TV's certificate, accepting only the computer's. */
+    fun client(computer: PairedComputer): OkHttpClient {
+        val (key, mine) = ensureKey()
+        val trust = object : X509TrustManager {
+            override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) {
+                throw CertificateException("not used")
+            }
+            override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) {
+                val first = chain?.firstOrNull() ?: throw CertificateException("no certificate")
+                if (PairingMath.fingerprint(first.encoded) != computer.fingerprint) throw CertificateException("not the paired computer")
+            }
+            override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
+        }
+        val context = SSLContext.getInstance("TLS").apply { init(arrayOf(TvKey(key, mine)), arrayOf(trust), SecureRandom()) }
+        return OkHttpClient.Builder()
+            .sslSocketFactory(Tls13(context.socketFactory), trust)
+            .hostnameVerifier { _, _ -> true }      // the certificate is checked by fingerprint
+            .connectionSpecs(listOf(ConnectionSpec.Builder(ConnectionSpec.MODERN_TLS).tlsVersions(TlsVersion.TLS_1_3).build()))
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .connectTimeout(5, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
+            .build()
+    }
 
     // ---- HTTPS with the TV's own certificate, accepting the computer's for pairing ----------
 
@@ -296,7 +329,7 @@ object TvPairing {
     /** The TV's own name ("Living Room TV"), as set in its settings. */
     private fun tvName(): String =
         runCatching { Settings.Global.getString(appContext.contentResolver, Settings.Global.DEVICE_NAME) }.getOrNull()
-            ?.trim()?.take(100)?.ifEmpty { null } ?: Build.MODEL.orEmpty().take(100).ifEmpty { "TV" }
+            ?.trim()?.take(60)?.ifEmpty { null } ?: Build.MODEL.orEmpty().take(60).ifEmpty { "TV" }
 
     private fun pem(der: ByteArray): String =
         "-----BEGIN CERTIFICATE-----\n" + java.util.Base64.getEncoder().encodeToString(der).chunked(64).joinToString("\n") +

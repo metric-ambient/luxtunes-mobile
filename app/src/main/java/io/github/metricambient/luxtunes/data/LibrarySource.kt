@@ -1,6 +1,7 @@
 package io.github.metricambient.luxtunes.data
 
 import androidx.media3.common.MediaItem
+import androidx.media3.datasource.DataSource
 import kotlinx.coroutines.flow.StateFlow
 
 /**
@@ -28,6 +29,15 @@ interface LibrarySource {
 
     /** The item's picture, about `size` pixels wide, as something the picture loader takes (null: none). */
     fun artwork(t: Track, size: Int): Any?
+
+    /** Opens the items' files when they are not on this device (null: the player's own). */
+    val dataSources: DataSource.Factory? get() = null
+
+    /** What happened to an item while it played, for the library it came from. */
+    fun played(id: String) {}
+    fun skipped(id: String) {}
+    fun place(id: String, ms: Long, flush: Boolean) {}
+    fun rated(id: String, rating: Int) {}
 }
 
 data class SourcePlaylist(val id: String, val name: String, val folder: String?, val trackIds: List<String>)

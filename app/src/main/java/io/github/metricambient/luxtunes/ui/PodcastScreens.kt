@@ -53,6 +53,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -118,6 +123,7 @@ internal fun PodcastsTab(nav: NavHostController, shows: List<Album>, query: Stri
     val app = app()
     val feeds by Podcasts.feeds.collectAsState()
     val episodeFeeds by Podcasts.episodeFeeds.collectAsState()
+    val fresh by Podcasts.fresh.collectAsState()
     val list = remember(shows, query) { shows.filter { matches(query, it.name, it.artist) } }
     // Subscriptions with no episodes on the phone: shown too, so they can be opened.
     val withEpisodes = remember(shows, feeds, episodeFeeds) { shows.mapNotNull { PodcastUi.feedFor(it, feeds, episodeFeeds) }.toSet() }
@@ -131,6 +137,7 @@ internal fun PodcastsTab(nav: NavHostController, shows: List<Album>, query: Stri
                 onClick = { tapGroup(app, nav, show.tracks, action, Routes.album(show.key)) },
                 leading = { Artwork(show.artTrack, Modifier.size(56.dp), noteSize = 28.dp) },
                 menu = groupMenu(show.tracks, nav),
+                badge = PodcastUi.feedFor(show, feeds, episodeFeeds)?.let { fresh[it] }?.let { n -> { NewEpisodes(n) } },
             )
         }
         items(bare, key = { "feed:" + it.url }) { feed ->
@@ -154,6 +161,19 @@ internal fun PodcastsTab(nav: NavHostController, shows: List<Album>, query: Stri
                 modifier = Modifier.fillMaxWidth().padding(32.dp),
             )
         }
+    }
+}
+
+/** How many episodes were downloaded on the phone and not seen yet: the number in an accent circle. */
+@Composable
+private fun NewEpisodes(count: Int) {
+    Box(
+        Modifier.size(22.dp).clip(CircleShape).background(Lux.accent)
+            .semantics { contentDescription = plural(count, "new episode") },
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(if (count > 99) "99+" else "$count", color = Lux.onAccent, fontSize = if (count > 9) 10.sp else 12.sp,
+            fontWeight = FontWeight.Bold, maxLines = 1)
     }
 }
 
@@ -224,6 +244,7 @@ private fun estimate(e: Podcasts.EpisodeInfo): Long =
 /** Every episode a podcast's feed lists, newest first: download one, or unsubscribe. */
 @Composable
 fun PodcastScreen(nav: NavHostController, url: String) {
+    LaunchedEffect(url) { Podcasts.seen(url) }      // opened: its new-episodes dot goes
     val app = app()
     val feeds by Podcasts.feeds.collectAsState()
     val version by Podcasts.version.collectAsState()

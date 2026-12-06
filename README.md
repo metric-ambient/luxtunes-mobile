@@ -7,9 +7,9 @@ next sync.
 There are two apps, built from this one project:
 
 - **LuxTunes** for phones (`LuxTunes-Mobile.apk`): plays the library synced to the phone.
-- **LuxTunes for TV** (`LuxTunes-TV.apk`), for Android TV and Google TV boxes: will play your
-  library streamed from LuxTunes on your computer, over your home network. For now it shows
-  a made-up library, so its screens can be tried. The phone app has none of the streaming
+- **LuxTunes for TV** (`LuxTunes-TV.apk`), for Android TV and Google TV boxes: plays your
+  library streamed from LuxTunes on your computer, over your home network. Until it is paired
+  with a computer, it shows an example library. The phone app has none of the streaming
   code, and every build checks that.
 
 > **Disclaimer**
@@ -111,8 +111,12 @@ network it was paired on; it never listens and never searches the network. The c
 only reach the `LuxTunes` folders. The app makes up a random identifier once, so LuxTunes
 recognizes the phone; it is not tied to the phone or to you.
 
-The TV app goes online only when you choose Check for Updates. (Streaming, when it comes,
-will only reach your own computer on your home network, never the internet.)
+The TV app goes online only when you choose Check for Updates. Streaming reaches only the
+computer it was paired with, on your home network, and only while the app is open: never the
+internet. Pairing uses a one-time code shown on the computer; each side keeps the other's
+certificate, the TV's key stays in Android's protected key storage, and the code never crosses
+the network. The protocol is in the LuxTunes repo
+([docs/tv-streaming-protocol.md](https://github.com/metric-ambient/luxtunes/blob/main/docs/tv-streaming-protocol.md)).
 
 Radio Mix is worked out on the phone. The mix and your Radio Mix likes and dislikes are kept in
 the app's private storage (never the shared `LuxTunes` folder), and are never sent or synced.
@@ -145,6 +149,9 @@ A TV has no browser for downloads, so the APK goes on with a helper app:
 3. When it has downloaded, choose **Install**. The first time, Android asks you to allow
    Downloader to install apps; allow it, then go back and choose Install again.
 4. LuxTunes appears on the TV's home screen (on some TVs, under **Apps**).
+5. On the computer, turn on **TV Streaming** in LuxTunes (Preferences → Network) and choose
+   **Pair a TV…**. On the TV, open Settings → **Pair with a Computer** and enter the address
+   and the code it shows. The TV needs Android 10 or newer.
 
 Updates come from the TV app itself: Settings → **Check for Updates**. The first time,
 the TV asks you to allow LuxTunes to install apps.

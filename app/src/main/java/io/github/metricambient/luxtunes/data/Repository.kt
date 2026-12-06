@@ -214,8 +214,18 @@ class Repository(private val context: Context, private val prefs: Prefs) {
 
     // ---- Recording what happens on the phone --------------------------------------
 
-    fun recordPlay(id: String) = change(id) { it.played(System.currentTimeMillis()) }
-    fun recordSkip(id: String) = change(id) { it.skipped(System.currentTimeMillis()) }
+    fun recordPlay(id: String) {
+        fromSource(id)?.played(id)
+        change(id) { it.played(System.currentTimeMillis()) }
+    }
+
+    fun recordSkip(id: String) {
+        fromSource(id)?.skipped(id)
+        change(id) { it.skipped(System.currentTimeMillis()) }
+    }
+
+    /** The library source an item comes from (null: the phone's own library). */
+    private fun fromSource(id: String): LibrarySource? = source?.takeIf { it.track(id) != null }
     private val _ratingsNow = MutableStateFlow<Map<String, Int>>(emptyMap())
 
     /**
@@ -226,6 +236,7 @@ class Repository(private val context: Context, private val prefs: Prefs) {
 
     fun setRating(id: String, rating: Int) {
         _ratingsNow.value = _ratingsNow.value + (id to rating.coerceIn(0, 100))
+        fromSource(id)?.rated(id, rating.coerceIn(0, 100))
         change(id) { it.rated(rating) }
     }
 
@@ -1218,6 +1229,7 @@ class Repository(private val context: Context, private val prefs: Prefs) {
     fun notePosition(id: String, position: Long, flush: Boolean = false) {
         loadPlaces()
         val p = maxOf(0L, position)
+        fromSource(id)?.place(id, p, flush)
         val old = places[id]
         if (old != null && old.position == p && !flush) return
         if (old == null || old.position != p) {

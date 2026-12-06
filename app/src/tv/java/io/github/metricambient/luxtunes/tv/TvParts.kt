@@ -38,6 +38,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -152,8 +157,10 @@ fun TvFocusable(
     grow: Float = 1.06f,
     outline: Boolean = false,
     onFocused: () -> Unit = {},
+    onLongClick: (() -> Unit)? = null,
     content: @Composable BoxScope.(focused: Boolean) -> Unit,
 ) {
+    var longFired by remember { mutableStateOf(false) }
     val source = remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
     val scale by animateFloatAsState(if (focused) grow else 1f, label = "focus")
@@ -170,6 +177,25 @@ fun TvFocusable(
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .then(if (focused && outline) Modifier.border(3.dp, TvColors.focus, shape) else Modifier)
             .clip(shape)
+            .then(if (onLongClick == null) Modifier else Modifier.onPreviewKeyEvent { e ->
+                // OK held down: the long press, once; letting go then does not also choose.
+                val ok = e.key == Key.DirectionCenter || e.key == Key.Enter || e.key == Key.NumPadEnter
+                if (!ok) return@onPreviewKeyEvent false
+                when (e.type) {
+                    KeyEventType.KeyDown -> if (e.nativeKeyEvent.repeatCount == 0) {
+                        longFired = false
+                        false
+                    } else {
+                        if (!longFired && (e.nativeKeyEvent.isLongPress || e.nativeKeyEvent.repeatCount >= 10)) {
+                            longFired = true
+                            onLongClick()
+                        }
+                        true
+                    }
+                    KeyEventType.KeyUp -> if (longFired) { longFired = false; true } else false
+                    else -> false
+                }
+            })
             .clickable(interactionSource = source, indication = null, onClick = onClick),
     ) { content(focused) }
 }

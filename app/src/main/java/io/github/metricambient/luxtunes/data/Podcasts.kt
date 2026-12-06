@@ -94,6 +94,36 @@ object Podcasts {
     /** The podcasts subscribed to (LuxTunes' and the phone's), by name. */
     val feeds: StateFlow<List<FeedInfo>> = _feeds.asStateFlow()
 
+    private val _fresh = MutableStateFlow<Map<String, Int>>(emptyMap())
+
+    /** How many episodes each podcast (by feed address) got on the phone since it was last opened. */
+    val fresh: StateFlow<Map<String, Int>> = _fresh.asStateFlow()
+
+    private fun freshPrefs() = appContext.getSharedPreferences("podcasts", Context.MODE_PRIVATE)
+
+    private fun saveFresh() {
+        val json = org.json.JSONObject()
+        for ((url, n) in _fresh.value) json.put(url, n)
+        freshPrefs().edit().putString("new_episodes", json.toString()).apply()
+    }
+
+    private fun loadFresh(): Map<String, Int> = runCatching {
+        val json = org.json.JSONObject(freshPrefs().getString("new_episodes", null) ?: return emptyMap())
+        json.keys().asSequence().associateWith { json.optInt(it) }.filterValues { it > 0 }
+    }.getOrDefault(emptyMap())
+
+    private fun markFresh(url: String) {
+        _fresh.value = _fresh.value + (url to (_fresh.value[url] ?: 0) + 1)
+        saveFresh()
+    }
+
+    /** The podcast was opened: its new episodes have been seen. */
+    fun seen(url: String) {
+        if (url !in _fresh.value) return
+        _fresh.value = _fresh.value - url
+        saveFresh()
+    }
+
     private val _episodeFeeds = MutableStateFlow<Map<String, String>>(emptyMap())
     /** Which feed each downloaded episode came from (song ID in upper case to feed address). */
     val episodeFeeds: StateFlow<Map<String, String>> = _episodeFeeds.asStateFlow()
@@ -124,6 +154,7 @@ object Podcasts {
     fun attach(context: Context, repository: Repository) {
         appContext = context.applicationContext
         repo = repository
+        _fresh.value = loadFresh()
         scope.launch { reload() }
     }
 
@@ -511,6 +542,7 @@ object Podcasts {
         r.db.savePhoneEpisodes(feed.url, listOf(e))
         r.db.setEpisodeTrack(feed.url, e.guid, id)
         r.addDownloaded(row)
+        markFresh(feed.url)
         reload()
     }
 
