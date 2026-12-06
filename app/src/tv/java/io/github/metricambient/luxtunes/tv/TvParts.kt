@@ -337,6 +337,7 @@ class CalmScrolling(private val margin: Float) : BringIntoViewSpec {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun rememberCalmScrolling(): BringIntoViewSpec {
     val density = LocalDensity.current
