@@ -543,14 +543,14 @@ object RemoteServer {
                 "queue_end" -> if (tracks.isNotEmpty()) player.addToEnd(tracks)
                 "radio" -> tracks.firstOrNull()?.let { playRadio(app, appContext, it, c.optString("kind").ifEmpty { "song" }) }
                 "playlist_new" -> (TvSources.current.value as? StreamingLibrary)?.takeIf { it.makesPlaylists }
-                    ?.newPlaylist(c.optString("name").trim().take(100).ifEmpty { "New Playlist" }, tracks.map { it.id })
+                    ?.newPlaylist(nameOf(c).ifEmpty { "New Playlist" }, tracks.map { it.id })
                 "playlist_add" -> (TvSources.current.value as? StreamingLibrary)?.takeIf { it.makesPlaylists }?.let { lib ->
                     val id = c.optString("playlist")
                     if (lib.playlists.value.any { it.id == id && !it.smart }) lib.addToPlaylist(id, tracks.map { it.id })
                 }
                 "playlist_rename" -> editor(phone)?.let { lib ->
                     val id = c.optString("playlist")
-                    val name = c.optString("name").trim().take(100)
+                    val name = nameOf(c)
                     if (name.isNotEmpty() && lib.playlists.value.any { it.id == id }) lib.renamePlaylist(id, name)
                 }
                 "playlist_delete" -> editor(phone)?.let { lib ->
@@ -567,6 +567,10 @@ object RemoteServer {
             }
         }
     }
+
+    /** A playlist name as the computer takes it: no control characters, trimmed, at most 100 characters. */
+    private fun nameOf(c: JSONObject): String =
+        c.optString("name").filterNot { it.isISOControl() }.trim().take(100).trim()
 
     /** The library, when this phone may edit its playlists and the computer takes the edits. */
     private fun editor(phone: Phone): StreamingLibrary? =
