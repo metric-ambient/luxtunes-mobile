@@ -80,8 +80,21 @@ object TvPairing {
 
     /** Forget This Computer: the TV keeps nothing of it (its own key stays, for pairing again). */
     fun forget() {
-        prefs().edit().remove("computer").apply()
+        val last = _paired.value?.let { if (it.port == DEFAULT_PORT) it.address else "${it.address}:${it.port}" }
+        val edit = prefs().edit().remove("computer")
+        if (last != null) edit.putString("last_address", last)
+        edit.apply()
         _paired.value = null
+    }
+
+    /**
+     * What the address box starts with: the computer this TV was last paired with, or else the
+     * first three parts of the TV's own address ("192.168.1."), so only the last part is typed.
+     */
+    fun addressToFill(context: Context): String {
+        _paired.value?.let { return if (it.port == DEFAULT_PORT) it.address else "${it.address}:${it.port}" }
+        if (::appContext.isInitialized) prefs().getString("last_address", null)?.let { return it }
+        return addressStart(context)
     }
 
     /** TLS 1.3, which pairing and streaming need, is in Android 10 and newer. */
@@ -198,6 +211,8 @@ object TvPairing {
             .followSslRedirects(false)
             .connectTimeout(5, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
+            // Connections are kept and used again: each new one is a full TLS handshake.
+            .connectionPool(okhttp3.ConnectionPool(8, 50, TimeUnit.SECONDS))
             .build()
     }
 

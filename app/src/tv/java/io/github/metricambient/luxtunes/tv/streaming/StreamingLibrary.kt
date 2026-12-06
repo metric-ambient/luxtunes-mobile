@@ -29,6 +29,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
@@ -61,6 +62,10 @@ class StreamingLibrary(context: Context, val computer: PairedComputer) : Library
     private val artDir = File(appContext.cacheDir, "tv-art").apply { mkdirs() }
 
     override val name: String get() = computer.name
+
+    private companion object {
+        const val ART_AT_ONCE = 4
+    }
 
     /** How the library is doing: what the screens show besides the items. */
     sealed interface Status {
@@ -196,8 +201,9 @@ class StreamingLibrary(context: Context, val computer: PairedComputer) : Library
             .setArtist(t.artist)
             .setAlbumTitle(t.album)
             .setAlbumArtist(t.albumArtist)
-        // The TV's "now playing" card shows the art; it is fetched here (off the screen's thread).
-        if (hasArt(t)) artFile(t.id, 512)?.let { runCatching { meta.setArtworkData(it.readBytes(), MediaMetadata.PICTURE_TYPE_FRONT_COVER) } }
+        // Art already kept on the TV goes with the item; nothing is fetched here, because a
+        // whole list's items are made at once before the first one plays.
+        if (hasArt(t)) cachedArt(t.id, 512)?.let { meta.setArtworkUri(Uri.fromFile(it)) }
         return MediaItem.Builder()
             .setMediaId(t.id)
             .setUri(Uri.parse(itemUrl("media", t.id)))
@@ -225,27 +231,62 @@ class StreamingLibrary(context: Context, val computer: PairedComputer) : Library
     private inner class ArtFactory : Fetcher.Factory<Art> {
         override fun create(data: Art, options: Options, imageLoader: ImageLoader): Fetcher = object : Fetcher {
             override suspend fun fetch(): FetchResult {
-                val file = withContext(Dispatchers.IO) { artFile(data.id, data.size) } ?: throw IOException("no artwork")
+                val file = artFile(data.id, data.size) ?: throw IOException("no artwork")
                 return SourceResult(ImageSource(file.toOkioPath(), FileSystem.SYSTEM), null, coil.decode.DataSource.DISK)
             }
         }
     }
 
+    private fun artPath(id: String, size: Int) = File(artDir, "${id.filter { it.isLetterOrDigit() }.take(40)}_$size")
+
+    /** The item's art if it is already kept on the TV. */
+    private fun cachedArt(id: String, size: Int): File? = artPath(id, size).takeIf { it.isFile && it.length() > 0 }
+
+    /** Items with no art on the computer this session, so they are not asked for again and again. */
+    private val noArt = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<String, Boolean>())
+
+    /**
+     * Only a few pictures are asked for at once: the computer makes each one, and the song
+     * playing needs a connection of its own. A picture scrolled past while it waits is not
+     * asked for at all.
+     */
+    private val artTurns = kotlinx.coroutines.sync.Semaphore(ART_AT_ONCE)
+
     /** The item's art, fetched once and kept in the cache folder (null: none, or not reachable). */
-    private fun artFile(id: String, size: Int): File? {
-        val name = id.filter { it.isLetterOrDigit() }.take(40)
-        val file = File(artDir, "${name}_$size")
-        if (file.isFile && file.length() > 0) return file
+    private suspend fun artFile(id: String, size: Int): File? {
+        cachedArt(id, size)?.let { return it }
+        if (id in noArt) return null
+        return artTurns.withPermit {
+            cachedArt(id, size) ?: withContext(Dispatchers.IO) { download(id, size) }
+        }
+    }
+
+    private suspend fun download(id: String, size: Int): File? {
+        val file = artPath(id, size)
+        val call = client.newCall(Request.Builder().url("${itemUrl("art", id)}?size=$size").build())
         return try {
-            val request = Request.Builder().url("${itemUrl("art", id)}?size=$size").build()
-            client.newCall(request).execute().use { r ->
-                if (r.code != 200) return null
-                val bytes = r.body?.bytes() ?: return null
-                val part = File(file.path + ".part")
-                part.writeBytes(bytes)
-                part.renameTo(file)
-                file
-            }
+            val bytes = kotlinx.coroutines.suspendCancellableCoroutine<ByteArray?> { cont ->
+                cont.invokeOnCancellation { call.cancel() }
+                call.enqueue(object : okhttp3.Callback {
+                    override fun onFailure(call: okhttp3.Call, e: IOException) {
+                        if (cont.isActive) cont.resumeWith(Result.success(null))
+                    }
+                    override fun onResponse(call: okhttp3.Call, response: okhttp3.Response) {
+                        val body = response.use { r ->
+                            when (r.code) {
+                                200 -> runCatching { r.body?.bytes() }.getOrNull()
+                                404 -> { noArt += id; null }
+                                else -> null
+                            }
+                        }
+                        if (cont.isActive) cont.resumeWith(Result.success(body))
+                    }
+                })
+            } ?: return null
+            val part = File(file.path + ".part")
+            part.writeBytes(bytes)
+            part.renameTo(file)
+            file
         } catch (e: IOException) {
             null
         }

@@ -20,6 +20,21 @@ class PairingMathTest {
     }
 
     @Test
+    fun theCodeBoxAddsTheDash() {
+        assertEquals("7K3Q" to 4, PairingMath.editCode("7K3", "7k3q", 4))
+        assertEquals("7K3QD-" to 6, PairingMath.editCode("7K3Q", "7K3Qd", 5))
+        assertEquals("7K3QD-X" to 7, PairingMath.editCode("7K3QD-", "7K3QD-x", 7))
+        assertEquals("7K3QD-" to 6, PairingMath.editCode("7K3QD-", "7K3QD--", 7))      // a typed dash is ignored
+        assertEquals("7K3QD-" to 6, PairingMath.editCode("7K3QD-", "7K3QD- ", 7))      // and a space
+        assertEquals("7K3Q" to 4, PairingMath.editCode("7K3QD-", "7K3QD", 5))          // Backspace after the dash
+        assertEquals("7K3QD-XM92A" to 11, PairingMath.editCode("", "7k3qd-xm92a", 11)) // pasted
+        assertEquals("7K3QD-XM92A" to 11, PairingMath.editCode("", "7K3QDXM92A", 10))
+        assertEquals("01100-ABCD" to 10, PairingMath.editCode("", "OIL0OABCD", 9))      // O, I, and L
+        assertEquals("7K3" to 3, PairingMath.editCode("7K3", "7K3U", 4))               // not in the alphabet
+        assertEquals("7K3QD-XM92A" to 11, PairingMath.editCode("7K3QD-XM92A", "7K3QD-XM92AB", 12))   // at most 10
+    }
+
+    @Test
     fun proofsMatchTheProtocolsExample() {
         // The same values as the example in the protocol document, so both sides can check.
         val key = PairingMath.key("7K3QDXM92A", ByteArray(16) { it.toByte() }, 1000)

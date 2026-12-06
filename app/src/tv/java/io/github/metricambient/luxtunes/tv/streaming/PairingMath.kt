@@ -24,6 +24,29 @@ object PairingMath {
         return code.takeIf { it.length == CODE_LENGTH && it.all { c -> c in ALPHABET } }
     }
 
+    /** The code characters in what was typed or pasted: capitals, O as 0, I and L as 1, anything else left out. */
+    fun codeChars(typed: String): String =
+        typed.uppercase().map { when (it) { 'O' -> '0'; 'I', 'L' -> '1'; else -> it } }
+            .filter { it in ALPHABET }.joinToString("").take(CODE_LENGTH)
+
+    /** How the code box shows code characters: a dash after the fifth ("7K3QD-X"). */
+    fun showCode(chars: String): String = if (chars.length >= 5) chars.take(5) + "-" + chars.drop(5) else chars
+
+    /**
+     * The code box after an edit (`before` -> `after`, cursor at `cursor` in `after`): what it shows
+     * and where the cursor goes. Deleting only the dash also deletes the character before it.
+     */
+    fun editCode(before: String, after: String, cursor: Int): Pair<String, Int> {
+        var chars = codeChars(after)
+        var at = codeChars(after.take(cursor.coerceIn(0, after.length))).length.coerceAtMost(chars.length)
+        if (after.length < before.length && chars == codeChars(before) && at > 0) {
+            chars = chars.removeRange(at - 1, at)
+            at--
+        }
+        val shown = showCode(chars)
+        return shown to (if (at >= 5) at + 1 else at).coerceAtMost(shown.length)
+    }
+
     /** The key both sides make from the code. */
     fun key(code: String, salt: ByteArray, iterations: Int): ByteArray {
         val spec = PBEKeySpec(code.toCharArray(), salt, iterations, 256)

@@ -25,8 +25,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.metricambient.luxtunes.tv.streaming.PairingMath
 import io.github.metricambient.luxtunes.tv.streaming.TvPairing
 import kotlinx.coroutines.launch
 
@@ -38,8 +41,11 @@ import kotlinx.coroutines.launch
 fun PairPage(nav: TvNav) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var address by rememberSaveable { mutableStateOf(TvPairing.addressStart(context)) }
-    var code by rememberSaveable { mutableStateOf("") }
+    var address by rememberSaveable(stateSaver = TextFieldValue.Saver) {
+        val start = TvPairing.addressToFill(context)
+        mutableStateOf(TextFieldValue(start, TextRange(start.length)))
+    }
+    var code by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue("")) }
     var working by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     var paired by remember { mutableStateOf<String?>(null) }
@@ -69,14 +75,19 @@ fun PairPage(nav: TvNav) {
                 color = TvColors.second, fontSize = 14.sp,
             )
             OutlinedTextField(
-                value = address, onValueChange = { address = it.take(21) }, singleLine = true, enabled = !working,
+                value = address, singleLine = true, enabled = !working,
+                onValueChange = { address = if (it.text.length <= 21) it else address },
                 label = { Text("Address") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                 colors = fieldColors,
                 modifier = Modifier.fillMaxWidth().then(focus.on("address")),
             )
             OutlinedTextField(
-                value = code, onValueChange = { code = it.take(16) }, singleLine = true, enabled = !working,
+                value = code, singleLine = true, enabled = !working,
+                onValueChange = {
+                    val (shown, at) = PairingMath.editCode(code.text, it.text, it.selection.end)
+                    code = TextFieldValue(shown, TextRange(at))
+                },
                 label = { Text("Code") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, capitalization = KeyboardCapitalization.Characters, autoCorrect = false),
                 colors = fieldColors,
@@ -88,11 +99,11 @@ fun PairPage(nav: TvNav) {
                     working = true
                     message = null
                     scope.launch {
-                        val result = TvPairing.pair(address, code)
+                        val result = TvPairing.pair(address.text, code.text)
                         working = false
                         when (result) {
                             is TvPairing.Result.Paired -> paired = result.computer.name
-                            else -> message = messageFor(result, address)
+                            else -> message = messageFor(result, address.text)
                         }
                     }
                 }, focus = focus, key = "pair")

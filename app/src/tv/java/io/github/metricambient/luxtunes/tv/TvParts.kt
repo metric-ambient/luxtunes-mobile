@@ -2,7 +2,9 @@ package io.github.metricambient.luxtunes.tv
 
 import android.graphics.Bitmap
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -167,6 +169,7 @@ fun TvFocusable(
     LaunchedEffect(focused) {
         if (focused) {
             focus?.noteFocus(key)
+            TvSounds.moved()
             onFocused()
         }
     }
@@ -188,6 +191,7 @@ fun TvFocusable(
                     } else {
                         if (!longFired && (e.nativeKeyEvent.isLongPress || e.nativeKeyEvent.repeatCount >= 10)) {
                             longFired = true
+                            TvSounds.chosen()
                             onLongClick()
                         }
                         true
@@ -196,7 +200,7 @@ fun TvFocusable(
                     else -> false
                 }
             })
-            .clickable(interactionSource = source, indication = null, onClick = onClick),
+            .clickable(interactionSource = source, indication = null) { TvSounds.chosen(); onClick() },
     ) { content(focused) }
 }
 
@@ -220,12 +224,12 @@ fun TvButton(
 
 // ---- Pictures and marks -----------------------------------------------------------------------
 
-/** An item's picture from the library, or a plain square while there is none. */
+/** An item's picture from the library, or a plain square (in `fallback`, if given) while there is none. */
 @Composable
-fun TvArt(t: Track?, modifier: Modifier = Modifier, size: Int = 256) {
+fun TvArt(t: Track?, modifier: Modifier = Modifier, size: Int = 256, fallback: Color? = null) {
     val source = app().repository.source
     val art = remember(t?.id, t?.album, size) { t?.let { source?.artwork(it, size) } }
-    Box(modifier.background(Lux.placeholder)) {
+    Box(modifier.background(fallback ?: Lux.placeholder)) {
         when (art) {
             null -> {}
             is Bitmap -> Image(art.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
@@ -267,12 +271,13 @@ fun ProgressLine(fraction: Float, modifier: Modifier = Modifier, color: Color = 
 fun TvCard(
     title: String, subtitle: String?, art: Track?, onClick: () -> Unit,
     focus: PageFocus, key: String, modifier: Modifier = Modifier, marks: Track? = null, round: Boolean = false,
+    fallback: Color? = null,
 ) {
     val shape = if (round) CircleShape else RoundedCornerShape(8.dp)
     Column(modifier) {
         TvFocusable(onClick, Modifier.fillMaxWidth(), focus, key, shape = shape, outline = true) {
             Box(Modifier.fillMaxWidth()) {
-                TvArt(art, Modifier.fillMaxWidth().aspectRatio(1f).clip(shape))
+                TvArt(art, Modifier.fillMaxWidth().aspectRatio(1f).clip(shape), fallback = fallback)
                 if (marks != null) {
                     val repo = app().repository
                     repo.placesChanged.collectAsState().value      // redraw when a place changes
@@ -284,5 +289,36 @@ fun TvCard(
         Text(title, color = Color.White, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(top = 8.dp))
         if (subtitle != null) Text(subtitle, color = TvColors.second, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** Whether the library says an item has art (sources that do not say are taken to have it). */
+fun hasArt(t: Track): Boolean = t.raw["artwork"] != false
+
+/** The first of these items with art, for a list's cover; null when none has any. */
+fun coverOf(tracks: List<Track>): Track? = tracks.firstOrNull { hasArt(it) }
+
+/** A soft pastel color that stays the same for the same name: the cover of a list with no art. */
+fun pastelFor(name: String): Color {
+    val hue = ((name.hashCode().toLong() and 0xFFFFFFFFL) % 360).toFloat()
+    return Color.hsl(hue, 0.45f, 0.72f)
+}
+
+/**
+ * Lists and grids scroll only when what has focus would be cut off. (The TV's usual scrolling
+ * keeps the focused item at a set height, so a card growing as it takes focus nudged the whole
+ * grid up and down while moving along a row.)
+ */
+@OptIn(ExperimentalFoundationApi::class)
+val CalmScrolling: BringIntoViewSpec = object : BringIntoViewSpec {
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
+        val slack = size * 0.08f           // how far a growing card may poke out
+        val end = offset + size
+        return when {
+            offset >= -slack && end <= containerSize + slack -> 0f
+            size >= containerSize -> offset
+            offset < 0 -> offset - size * 0.15f
+            else -> end - containerSize + size * 0.15f
+        }
     }
 }

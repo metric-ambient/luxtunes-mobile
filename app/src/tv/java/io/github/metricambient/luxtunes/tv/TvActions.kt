@@ -32,15 +32,15 @@ import kotlinx.coroutines.withContext
 
 private val scope = MainScope()
 
-/** A Radio Mix from this song, made from the TV's library, played at once. */
-fun startTvRadio(app: LuxTunesApp, nav: TvNav, context: Context, seed: Track) {
+/** A Radio Mix from this song (or its album or artist: `kind`), made from the TV's library, played at once. */
+fun startTvRadio(app: LuxTunesApp, nav: TvNav, context: Context, seed: Track, kind: String = "song") {
     val items = app.repository.source?.items?.value.orEmpty()
     scope.launch {
         val tracks = withContext(Dispatchers.Default) {
             runCatching {
                 val input = RadioMix.Input(items, emptyList(), emptyMap(), GenreCatalogue.get(context))
                 val byId = items.associateBy { it.id }
-                RadioMix.start(input, "song", seed).trackIds.mapNotNull { byId[it] }
+                RadioMix.start(input, kind, seed).trackIds.mapNotNull { byId[it] }
             }.getOrDefault(emptyList())
         }
         if (tracks.size < 2) {
@@ -54,12 +54,15 @@ fun startTvRadio(app: LuxTunesApp, nav: TvNav, context: Context, seed: Track) {
 }
 
 /** Add to Queue: plays after the current song and anything queued before it. */
-fun addToTvQueue(app: LuxTunesApp, context: Context, t: Track) {
-    app.player.addToQueue(listOf(t))
+fun addToTvQueue(app: LuxTunesApp, context: Context, t: Track) = addToTvQueue(app, context, listOf(t))
+
+fun addToTvQueue(app: LuxTunesApp, context: Context, tracks: List<Track>) {
+    if (tracks.isEmpty()) return
+    app.player.addToQueue(tracks)
     Toast.makeText(context, "Added to the queue.", Toast.LENGTH_SHORT).show()
 }
 
-/** The small menu a long press of OK on a song opens. */
+/** The small menu a song's ⋮ button opens. */
 @Composable
 fun SongMenu(nav: TvNav, t: Track, close: () -> Unit) {
     val app = app()

@@ -6,6 +6,9 @@ import io.github.metricambient.luxtunes.data.fold
 /** A group of items shown together: an album, a podcast, an audiobook, or a TV season. */
 data class TvAlbum(val key: String, val name: String, val artist: String, val kind: String, val tracks: List<Track>) {
     val first: Track get() = tracks.first()
+
+    /** The item whose art stands for the album: the first with art. */
+    val cover: Track get() = coverOf(tracks) ?: first
 }
 
 /** A TV show and its seasons. */
