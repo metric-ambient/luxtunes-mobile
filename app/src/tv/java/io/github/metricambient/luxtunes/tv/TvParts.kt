@@ -39,7 +39,8 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -120,6 +121,15 @@ class PageFocus(val page: String, first: String?) {
     val requester = FocusRequester()
     private var target by mutableStateOf(first)
 
+    /** Focus went to the page once by itself (so it is not taken again later). */
+    var arrived = false
+
+    /** The page's items changed: keep the target if it is still there, else the last or first item. */
+    fun adopt(keys: List<String>) {
+        if (target != null && target in keys) return
+        target = TvFocus.last[page]?.takeIf { it in keys } ?: keys.firstOrNull()
+    }
+
     /** Put on each focusable item, with that item's key. */
     fun on(key: String): Modifier = if (key == target) Modifier.focusRequester(requester) else Modifier
 
@@ -137,10 +147,12 @@ class PageFocus(val page: String, first: String?) {
 fun rememberPageFocus(page: String, keys: List<String>, auto: Boolean = true): PageFocus {
     val focus = remember(page) { PageFocus(page, TvFocus.last[page]?.takeIf { it in keys } ?: keys.firstOrNull()) }
     val autoAtStart = remember(page) { auto }
-    LaunchedEffect(focus) {
-        if (!autoAtStart) return@LaunchedEffect
+    // Items can arrive after the page (a library still loading): focus goes to them then.
+    LaunchedEffect(focus, keys.firstOrNull()) {
+        focus.adopt(keys)
+        if (!autoAtStart || focus.arrived || keys.isEmpty()) return@LaunchedEffect
         delay(60)          // the item is laid out by now
-        focus.enter()
+        if (focus.enter()) focus.arrived = true
     }
     return focus
 }
@@ -165,7 +177,7 @@ fun TvFocusable(
     var longFired by remember { mutableStateOf(false) }
     val source = remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
-    val scale by animateFloatAsState(if (focused) grow else 1f, label = "focus")
+    val grown by animateFloatAsState(if (focused) grow else 1f, label = "focus")
     LaunchedEffect(focused) {
         if (focused) {
             focus?.noteFocus(key)
@@ -177,7 +189,8 @@ fun TvFocusable(
         modifier
             .zIndex(if (focused) 1f else 0f)
             .then(focus?.on(key) ?: Modifier)
-            .graphicsLayer { scaleX = scale; scaleY = scale }
+            // Drawn larger, not laid out larger, so lists scroll by the item's real size.
+            .drawWithContent { scale(grown) { this@drawWithContent.drawContent() } }
             .then(if (focused && outline) Modifier.border(3.dp, TvColors.focus, shape) else Modifier)
             .clip(shape)
             .then(if (onLongClick == null) Modifier else Modifier.onPreviewKeyEvent { e ->
@@ -305,20 +318,24 @@ fun pastelFor(name: String): Color {
 }
 
 /**
- * Lists and grids scroll only when what has focus would be cut off. (The TV's usual scrolling
- * keeps the focused item at a set height, so a card growing as it takes focus nudged the whole
- * grid up and down while moving along a row.)
+ * Lists and grids scroll only when what has focus would be cut off, and then bring it fully in
+ * with a little room beside it. (The TV's usual scrolling keeps the focused item at a set height.)
  */
 @OptIn(ExperimentalFoundationApi::class)
 val CalmScrolling: BringIntoViewSpec = object : BringIntoViewSpec {
     override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
-        val slack = size * 0.08f           // how far a growing card may poke out
         val end = offset + size
         return when {
-            offset >= -slack && end <= containerSize + slack -> 0f
+            offset >= 0f && end <= containerSize -> 0f
             size >= containerSize -> offset
             offset < 0 -> offset - size * 0.15f
             else -> end - containerSize + size * 0.15f
         }
     }
+}
+
+/** Never scrolls by itself: for a page that scrolls itself to what has focus. */
+@OptIn(ExperimentalFoundationApi::class)
+val NoAutoScroll: BringIntoViewSpec = object : BringIntoViewSpec {
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float = 0f
 }

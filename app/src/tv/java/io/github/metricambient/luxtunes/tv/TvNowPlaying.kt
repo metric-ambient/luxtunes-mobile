@@ -11,7 +11,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -45,6 +47,8 @@ import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -74,6 +78,9 @@ import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -92,6 +99,7 @@ import io.github.metricambient.luxtunes.ui.app
 import io.github.metricambient.luxtunes.ui.formatTime
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** How dark the filter over the album's color is, so the art and the words stay in front. */
@@ -99,7 +107,7 @@ private const val DIM = 0.55f
 
 
 /** Where focus is on Now Playing: the controls hide by themselves only from the first two. */
-private enum class Area { BUTTONS, BAR, MORE }
+private enum class Area { BUTTONS, BAR, QUEUE, MORE }
 
 /**
  * Music playing: the album art in the bottom-left corner, the song and artist beside it, on the
@@ -111,6 +119,7 @@ private enum class Area { BUTTONS, BAR, MORE }
  * - Down again brings up what plays next (and what played before), and more by the artist.
  * Back leaves without stopping the music.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun NowPlayingPage(nav: TvNav, lib: TvLibrary) {
     val app = app()
@@ -141,7 +150,7 @@ fun NowPlayingPage(nav: TvNav, lib: TvLibrary) {
     var reveal by remember { mutableStateOf(Area.BUTTONS) }      // where focus goes when the controls appear
     var pressed by remember { mutableIntStateOf(0) }
     LaunchedEffect(shown, pressed, state.isPlaying, area) {
-        if (shown && state.isPlaying && area != Area.MORE) {
+        if (shown && state.isPlaying && (area == Area.BUTTONS || area == Area.BAR)) {
             delay(if (pressed == 0) 6_000 else 15_000)
             shown = false
         }
@@ -153,14 +162,25 @@ fun NowPlayingPage(nav: TvNav, lib: TvLibrary) {
         delay(60)
         runCatching {
             when {
-                !shown -> holder.requestFocus()
+                !shown -> { area = Area.BUTTONS; holder.requestFocus() }
                 reveal == Area.BAR -> bar.requestFocus()
                 else -> playButton.requestFocus()
             }
         }
     }
+    // The page scrolls itself by where focus is: the song and its controls; the queue with room
+    // under it and the start of what follows; or all the way down for the artist's albums.
     val scroll = rememberScrollState()
-    LaunchedEffect(area) { if (area != Area.MORE) scroll.animateScrollTo(0) }
+    val density = LocalDensity.current
+    var queueEnd by remember { mutableIntStateOf(0) }
+    LaunchedEffect(area, queueEnd, scroll.maxValue) {
+        val to = when (area) {
+            Area.BUTTONS, Area.BAR -> 0
+            Area.QUEUE -> scroll.maxValue.coerceAtMost(queueEnd + with(density) { 110.dp.roundToPx() })
+            Area.MORE -> scroll.maxValue
+        }
+        scroll.animateScrollTo(to)
+    }
 
     val album = t?.let { lib.album(it.albumKey) }?.takeIf { it.kind == "music" }
     val upNext = remember { PageFocus("NowPlaying:more", null) }
@@ -194,43 +214,50 @@ fun NowPlayingPage(nav: TvNav, lib: TvLibrary) {
             .focusable(),
     ) {
         val screen = maxHeight
-        Column(Modifier.fillMaxSize().verticalScroll(scroll)) {
-            Row(
-                Modifier.fillMaxWidth().height(screen).padding(start = 72.dp, end = 72.dp, top = 40.dp, bottom = 48.dp),
-                verticalAlignment = Alignment.Bottom,
-            ) {
-                TvArt(t, Modifier.size(260.dp).shadow(18.dp, RoundedCornerShape(8.dp)).clip(RoundedCornerShape(8.dp)), size = 512)
-                Spacer(Modifier.width(36.dp))
-                Column(Modifier.weight(1f).fillMaxHeight()) {
-                    Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
-                        if (lyrics != null) TimedLyrics(lyrics, position)
-                    }
-                    Text(t?.displayName ?: "Nothing playing", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold,
-                        maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    if (t != null) {
-                        Text(listOf(t.artist, t.album).filter { it.isNotBlank() }.joinToString(" — "),
-                            color = Color.White.copy(alpha = 0.78f), fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(top = 4.dp))
-                    }
-                    AnimatedVisibility(
-                        shown,
-                        enter = fadeIn(tween(200)) + expandVertically(tween(250)),
-                        exit = fadeOut(tween(400)) + shrinkVertically(tween(450)),
+        CompositionLocalProvider(LocalBringIntoViewSpec provides NoAutoScroll) {
+            Column(Modifier.fillMaxSize().verticalScroll(scroll)) {
+                CompositionLocalProvider(LocalBringIntoViewSpec provides CalmScrolling) {
+                    Row(
+                        Modifier.fillMaxWidth().height(screen).padding(start = 72.dp, end = 72.dp, top = 40.dp, bottom = 48.dp),
+                        verticalAlignment = Alignment.Bottom,
                     ) {
-                        Column(Modifier.fillMaxWidth()) {
-                            Controls(nav, t, state.isPlaying, state.shuffle, state.repeatMode, playButton,
-                                onUp = { shown = false }, onFocus = { area = Area.BUTTONS })
-                            PositionBar(position, duration, Modifier.focusRequester(bar), onFocus = { area = Area.BAR },
-                                onDown = { upNext.enter() }) { to ->
-                                app.player.seekTo(to)
-                                position = to
+                        TvArt(t, Modifier.size(260.dp).shadow(18.dp, RoundedCornerShape(8.dp)).clip(RoundedCornerShape(8.dp)), size = 512)
+                        Spacer(Modifier.width(36.dp))
+                        Column(Modifier.weight(1f).fillMaxHeight()) {
+                            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
+                                if (lyrics != null) TimedLyrics(lyrics, position)
+                            }
+                            Text(t?.displayName ?: "Nothing playing", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold,
+                                maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            if (t != null) {
+                                Text(listOf(t.artist, t.album).filter { it.isNotBlank() }.joinToString(" — "),
+                                    color = Color.White.copy(alpha = 0.78f), fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(top = 4.dp))
+                            }
+                            AnimatedVisibility(
+                                shown,
+                                enter = fadeIn(tween(200)) + expandVertically(tween(250)),
+                                exit = fadeOut(tween(400)) + shrinkVertically(tween(450)),
+                            ) {
+                                Column(Modifier.fillMaxWidth()) {
+                                    Controls(nav, t, state.isPlaying, state.shuffle, state.repeatMode, playButton,
+                                        onUp = { shown = false }, onFocus = { area = Area.BUTTONS })
+                                    PositionBar(position, duration, Modifier.focusRequester(bar), onFocus = { area = Area.BAR },
+                                        onDown = { upNext.enter() }) { to ->
+                                        app.player.seekTo(to)
+                                        position = to
+                                    }
+                                }
                             }
                         }
                     }
+                    if (shown && t != null) {
+                        MorePanel(
+                            nav, state.queue, state.queueIndex, album, moreAlbums, upNext,
+                            onQueue = { area = Area.QUEUE }, onMore = { area = Area.MORE }, queueEnd = { queueEnd = it },
+                        )
+                    }
                 }
-            }
-            if (shown && t != null) {
-                MorePanel(nav, state.queue, state.queueIndex, album, moreAlbums, upNext, onFocus = { area = Area.MORE })
             }
         }
     }
@@ -386,57 +413,75 @@ private fun PositionBar(
 
 /**
  * Below the song: the play queue, from the song after this one (earlier ones are to the left),
- * then more by the artist with Go to Artist and Go to Album.
+ * then more by the artist with Go to Artist and Go to Album, then the artist's other albums.
+ * Each row keeps its own place: Down from the queue goes to Go to Artist, and Down from the
+ * buttons to the first album, wherever the row above was.
  */
 @Composable
 private fun MorePanel(
-    nav: TvNav, queue: List<String>, at: Int, album: TvAlbum?, moreAlbums: List<TvAlbum>, focus: PageFocus, onFocus: () -> Unit,
+    nav: TvNav, queue: List<String>, at: Int, album: TvAlbum?, moreAlbums: List<TvAlbum>, focus: PageFocus,
+    onQueue: () -> Unit, onMore: () -> Unit, queueEnd: (Int) -> Unit,
 ) {
     val app = app()
+    val scope = rememberCoroutineScope()
     val total = queue.size
     val next = (at + 1).coerceAtMost(total - 1).coerceAtLeast(0)
     val list = rememberLazyListState(initialFirstVisibleItemIndex = next)
+    val buttons = remember { PageFocus("NowPlaying:buttons", "artist") }
+    val firstAlbum = moreAlbums.firstOrNull()?.key
+    val albums = remember(firstAlbum) { PageFocus("NowPlaying:albums", firstAlbum) }
+    val albumRow = rememberLazyListState()
     // Down from the position bar lands on the next song.
     LaunchedEffect(at, total) {
         if (total > 0) focus.noteFocus("q:$next")
         list.scrollToItem(next)
     }
+    fun keys(up: () -> Boolean, down: () -> Boolean) = Modifier.onPreviewKeyEvent { e ->
+        if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+        when (e.key) {
+            Key.DirectionUp -> up()
+            Key.DirectionDown -> down()
+            else -> false
+        }
+    }
     Column(
         Modifier
             .fillMaxWidth()
-            .onFocusChanged { if (it.hasFocus) onFocus() }
             .background(Color.Black.copy(alpha = 0.35f), RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
             .padding(top = 20.dp, bottom = 36.dp),
     ) {
-        Text(if (at + 1 < total) "Up Next" else "Played", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(start = 72.dp))
-        LazyRow(
-            state = list,
-            contentPadding = PaddingValues(horizontal = 72.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        Column(
+            Modifier
+                .onFocusChanged { if (it.hasFocus) onQueue() }
+                .onGloballyPositioned { queueEnd((it.positionInParent().y + it.size.height).toInt()) }
+                .then(keys(up = { false }, down = { album != null && buttons.enter() })),
         ) {
-            itemsIndexed(queue, key = { i, id -> "$i:$id" }) { i, id ->
-                val s = app.repository.track(id)
-                TvFocusable({ app.player.skipToQueueItem(i) }, Modifier.width(230.dp), focus, "q:$i", grow = 1.05f) { focused ->
-                    Column(
-                        Modifier.fillMaxWidth().background(if (focused) Color.White else Color.White.copy(alpha = 0.10f))
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                    ) {
-                        val playing = i == at
-                        Text(
-                            if (playing) "Playing · ${i + 1}/$total" else "${i + 1}/$total", fontSize = 11.sp, maxLines = 1,
-                            color = if (focused) Color.DarkGray else if (playing) Lux.accent else TvColors.second,
-                        )
-                        Text(
-                            s?.displayName ?: "", fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            fontWeight = if (playing) FontWeight.Bold else FontWeight.Normal,
-                            color = if (focused) Color.Black else if (playing) Lux.accent else if (i < at) Color.White.copy(alpha = 0.6f) else Color.White,
-                        )
-                        Text(
-                            listOfNotNull(s?.artist?.ifBlank { null }, s?.let { formatTime(it.totalTime) }).joinToString(" · "),
-                            fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            color = if (focused) Color.DarkGray else TvColors.second,
-                        )
+            Text(if (at + 1 < total) "Up Next" else "Played", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(start = 72.dp))
+            LazyRow(
+                state = list,
+                contentPadding = PaddingValues(horizontal = 72.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                itemsIndexed(queue, key = { i, id -> "$i:$id" }) { i, id ->
+                    val s = app.repository.track(id)
+                    TvFocusable({ app.player.skipToQueueItem(i) }, Modifier.width(230.dp), focus, "q:$i", grow = 1.05f) { focused ->
+                        Column(
+                            Modifier.fillMaxWidth().background(if (focused) Color.White else Color.White.copy(alpha = 0.10f))
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                        ) {
+                            val playing = i == at
+                            Text(
+                                s?.displayName ?: "", fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                fontWeight = if (playing) FontWeight.Bold else FontWeight.Normal,
+                                color = if (focused) Color.Black else if (playing) Lux.accent else if (i < at) Color.White.copy(alpha = 0.6f) else Color.White,
+                            )
+                            Text(
+                                listOfNotNull(s?.artist?.ifBlank { null }, s?.let { formatTime(it.totalTime) }).joinToString(" · "),
+                                fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                color = if (focused) Color.DarkGray else TvColors.second,
+                            )
+                        }
                     }
                 }
             }
@@ -444,18 +489,35 @@ private fun MorePanel(
         if (album != null) {
             Text("More by ${album.artist}", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(start = 72.dp, top = 14.dp))
-            Row(Modifier.padding(start = 72.dp, top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                TvButton("Go to Artist", { nav.go(TvPage.Artist(album.artist)) }, focus = focus, key = "artist", small = true)
-                TvButton("Go to Album", { nav.go(TvPage.Album(album.key)) }, focus = focus, key = "album", small = true)
+            Row(
+                Modifier
+                    .padding(start = 72.dp, top = 10.dp)
+                    .onFocusChanged { if (it.hasFocus) onMore() }
+                    .then(keys(up = { focus.enter() }, down = { firstAlbum != null && albums.enter() })),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                TvButton("Go to Artist", { nav.go(TvPage.Artist(album.artist)) }, focus = buttons, key = "artist", small = true)
+                TvButton("Go to Album", { nav.go(TvPage.Album(album.key)) }, focus = buttons, key = "album", small = true)
             }
             if (moreAlbums.isNotEmpty()) {
                 LazyRow(
+                    state = albumRow,
                     contentPadding = PaddingValues(horizontal = 72.dp, vertical = 12.dp),
                     horizontalArrangement = Arrangement.spacedBy(18.dp),
+                    modifier = Modifier
+                        .onFocusChanged {
+                            if (it.hasFocus) onMore()
+                            else if (firstAlbum != null) {
+                                // Next time the row starts at its first album again.
+                                albums.noteFocus(firstAlbum)
+                                scope.launch { albumRow.scrollToItem(0) }
+                            }
+                        }
+                        .then(keys(up = { buttons.enter() }, down = { false })),
                 ) {
                     items(moreAlbums, key = { it.key }) { a ->
                         TvCard(a.name, a.first.year.takeIf { it > 0 }?.toString(), a.cover, { nav.go(TvPage.Album(a.key)) },
-                            focus, a.key, Modifier.width(130.dp))
+                            albums, a.key, Modifier.width(130.dp))
                     }
                 }
             }

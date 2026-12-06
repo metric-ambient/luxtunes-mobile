@@ -16,28 +16,35 @@ data class TvShow(val name: String, val seasons: List<TvAlbum>)
 
 private fun num(t: Track, column: String): Long = (t.raw[column] as? Number)?.toLong() ?: 0L
 
-/** The source's items, grouped the way the TV screens show them. */
+/**
+ * The source's items, grouped the way the TV screens show them. Made away from the screen's
+ * thread: with a big library, folding names for sorting takes a while, so each name is folded
+ * once (and the search text made) here.
+ */
 class TvLibrary(items: List<Track>) {
+    private val folded = HashMap<String, String>()
+    private fun f(text: String): String = folded.getOrPut(text) { fold(text) }
+
     private val byKind = items.groupBy { it.mediaKind }
 
     val songs: List<Track> = byKind["music"].orEmpty()
-        .sortedWith(compareBy({ fold(it.sortName) }, { fold(it.sortArtist) }))
+        .sortedWith(compareBy({ f(it.sortName) }, { f(it.sortArtist) }))
 
     val albums: List<TvAlbum> = groups("music", byKind["music"].orEmpty())
-        .sortedWith(compareBy({ fold(it.first.browseSortArtist) }, { it.first.year }, { fold(it.first.sortAlbum) }))
+        .sortedWith(compareBy({ f(it.first.browseSortArtist) }, { it.first.year }, { f(it.first.sortAlbum) }))
 
     /** Each artist and their albums, by name. */
     val artists: List<Pair<String, List<TvAlbum>>> = albums.groupBy { it.artist }
-        .toList().sortedBy { fold(it.second.first().first.browseSortArtist) }
+        .toList().sortedBy { f(it.second.first().first.browseSortArtist) }
 
     /** Episodes newest first. */
     val podcasts: List<TvAlbum> = groups("podcast", byKind["podcast"].orEmpty())
         .map { p -> p.copy(tracks = p.tracks.sortedByDescending { it.raw["release_date"]?.toString().orEmpty() }) }
-        .sortedBy { fold(it.name) }
+        .sortedBy { f(it.name) }
 
-    val audiobooks: List<TvAlbum> = groups("audiobook", byKind["audiobook"].orEmpty()).sortedBy { fold(it.name) }
+    val audiobooks: List<TvAlbum> = groups("audiobook", byKind["audiobook"].orEmpty()).sortedBy { f(it.name) }
 
-    val movies: List<Track> = byKind["movie"].orEmpty().sortedBy { fold(it.sortName) }
+    val movies: List<Track> = byKind["movie"].orEmpty().sortedBy { f(it.sortName) }
 
     val shows: List<TvShow> = byKind["tvshow"].orEmpty()
         .groupBy { (it.raw["show"] as? String)?.ifBlank { null } ?: it.album }
@@ -48,15 +55,21 @@ class TvLibrary(items: List<Track>) {
                     name = if (season > 0) "Season $season" else show,
                     artist = show,
                     kind = "tvshow",
-                    tracks = list.sortedWith(compareBy({ num(it, "episode_number").takeIf { n -> n > 0 } ?: it.trackNumber.toLong() }, { fold(it.name) })),
+                    tracks = list.sortedWith(compareBy({ num(it, "episode_number").takeIf { n -> n > 0 } ?: it.trackNumber.toLong() }, { f(it.name) })),
                 )
             }
             TvShow(show, seasons)
         }
-        .sortedBy { fold(it.name) }
+        .sortedBy { f(it.name) }
 
     private val everyAlbum: Map<String, TvAlbum> =
         (albums + podcasts + audiobooks + shows.flatMap { it.seasons }).associateBy { it.key }
+
+    init {
+        // Search reads each item's folded text; made now rather than on the first search.
+        for (t in items) t.searchText
+        folded.clear()
+    }
 
     fun album(key: String): TvAlbum? = everyAlbum[key]
 
@@ -66,7 +79,7 @@ class TvLibrary(items: List<Track>) {
         tracks.groupBy { it.albumKey }.map { (key, list) ->
             TvAlbum(
                 key = key, name = list.first().album, artist = list.first().browseArtist, kind = kind,
-                tracks = list.sortedWith(compareBy({ it.discNumber }, { it.trackNumber }, { fold(it.sortName) })),
+                tracks = list.sortedWith(compareBy({ it.discNumber }, { it.trackNumber }, { f(it.sortName) })),
             )
         }
 }

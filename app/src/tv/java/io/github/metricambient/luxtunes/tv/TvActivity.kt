@@ -1,5 +1,8 @@
 package io.github.metricambient.luxtunes.tv
 
+import android.app.ActivityManager
+import android.app.ApplicationExitInfo
+import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -12,6 +15,8 @@ import io.github.metricambient.luxtunes.ui.LuxTheme
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import java.io.File
+import kotlin.concurrent.thread
 
 /** The TV app's one screen. Everything is driven by the remote: the D-pad, OK, Back, and the media keys. */
 class TvActivity : ComponentActivity() {
@@ -33,6 +38,30 @@ class TvActivity : ComponentActivity() {
             }
         }
         setContent { LuxTheme { TvRoot() } }
+        keepLastProblem()
+    }
+
+    /**
+     * When the app last stopped responding (or failed in native code), Android keeps a report of
+     * what each thread was doing. It is copied to the app's own folder on the TV's storage
+     * (Android/data/<this app>/files/last-problem.txt), where adb can read it; nothing is sent.
+     */
+    private fun keepLastProblem() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
+        val am = getSystemService(ActivityManager::class.java) ?: return
+        val dir = getExternalFilesDir(null) ?: return
+        thread(name = "Last problem") {
+            runCatching {
+                val info = am.getHistoricalProcessExitReasons(packageName, 0, 10).firstOrNull {
+                    it.reason == ApplicationExitInfo.REASON_ANR || it.reason == ApplicationExitInfo.REASON_CRASH_NATIVE
+                } ?: return@runCatching
+                val file = File(dir, "last-problem.txt")
+                val heading = "${java.time.Instant.ofEpochMilli(info.timestamp)} ${info.description.orEmpty()}"
+                if (file.isFile && file.bufferedReader().use { it.readLine() } == heading) return@runCatching
+                val trace = info.traceInputStream?.use { it.readBytes().toString(Charsets.UTF_8) } ?: return@runCatching
+                file.writeText(heading + "\n\n" + trace)
+            }
+        }
     }
 
     override fun onStart() {

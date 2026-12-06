@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -46,11 +47,13 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
@@ -62,6 +65,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
@@ -98,7 +102,9 @@ import io.github.metricambient.luxtunes.ui.formatTime
 import io.github.metricambient.luxtunes.ui.plural
 import io.github.metricambient.luxtunes.tv.streaming.StreamingLibrary
 import io.github.metricambient.luxtunes.tv.streaming.TvPairing
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.withContext
 
 private val RAIL = 72.dp            // the side bar, closed
 private val RAIL_OPEN = 225.dp      // the side bar while it has focus
@@ -111,12 +117,35 @@ fun TvRoot() {
     val source by TvSources.current.collectAsState()
     val none = remember { MutableStateFlow(emptyList<Track>()) }
     val items by (source?.items ?: none).collectAsState()
-    val lib = remember(items) { TvLibrary(items) }
+    // Grouped and sorted away from the screen's thread; the last one stays on screen meanwhile.
+    val lib by produceState(remember { TvLibrary(emptyList()) }, items) {
+        value = withContext(Dispatchers.Default) { TvLibrary(items) }
+    }
     val pages = rememberSaveableStateHolder()
 
+    val activity = LocalContext.current as? android.app.Activity
+    // Back is handled here, before focus sees it (otherwise it first moves focus out of a group
+    // of controls, and only a second press goes back).
+    val goBack: () -> Unit = {
+        when {
+            nav.stack.size > 1 -> nav.back()
+            TvBack.home?.invoke() == true -> {}
+            else -> activity?.finish()
+        }
+    }
     BackHandler(enabled = nav.stack.size > 1) { nav.back() }
     CompositionLocalProvider(LocalBringIntoViewSpec provides CalmScrolling) {
-        Box(Modifier.fillMaxSize().background(Lux.background)) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(Lux.background)
+                .onPreviewKeyEvent { e ->
+                    if (e.type == KeyEventType.KeyDown) TvSounds.noteKey(e.key)
+                    if (e.key != Key.Back) return@onPreviewKeyEvent false
+                    if (e.type == KeyEventType.KeyUp) goBack()
+                    true
+                },
+        ) {
             val page = nav.page
             pages.SaveableStateProvider(page.toString()) {
                 when (page) {
@@ -209,6 +238,11 @@ private enum class Section(val label: String, val icon: ImageVector) {
     SETTINGS("Settings", Icons.Filled.Settings),
 }
 
+/** What Back does on the home page (the side bar first); null when it is not on screen. */
+private object TvBack {
+    var home: (() -> Boolean)? = null
+}
+
 /** The section on screen: the side bar enters it with Right. */
 private class SectionEntry {
     var focus: PageFocus? = null
@@ -225,6 +259,8 @@ private fun HomePage(nav: TvNav, lib: TvLibrary) {
     // Moving through the side bar chooses each section on the way; Now Playing goes back to the
     // section that was chosen when the side bar was entered, so Back returns there.
     var entered by remember { mutableStateOf(section) }
+    // Entering the side bar lands on the chosen section and chooses nothing; moving in it chooses.
+    var justEntered by remember { mutableStateOf(false) }
     val entry = remember { SectionEntry() }
     val railChosen = remember { FocusRequester() }
 
@@ -240,6 +276,8 @@ private fun HomePage(nav: TvNav, lib: TvLibrary) {
     }
     // Back from a section goes to the side bar first; from there it leaves the app.
     BackHandler(enabled = !railOpen) { runCatching { railChosen.requestFocus() } }
+    SideEffect { TvBack.home = { !railOpen && runCatching { railChosen.requestFocus() }.isSuccess } }
+    DisposableEffect(Unit) { onDispose { TvBack.home = null } }
 
     Box(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize().padding(start = RAIL)) {
@@ -255,10 +293,14 @@ private fun HomePage(nav: TvNav, lib: TvLibrary) {
                 .then(if (railOpen) Modifier.shadow(24.dp) else Modifier)
                 .background(TvColors.rail)
                 .onFocusChanged {
-                    if (it.hasFocus && !railOpen) entered = section
+                    if (it.hasFocus && !railOpen) {
+                        entered = section
+                        justEntered = true
+                    }
                     railOpen = it.hasFocus
                 }
-                .focusRestorer()
+                .focusProperties { enter = { railChosen } }
+                .focusGroup()
                 .onPreviewKeyEvent { e ->
                     // Right from the side bar goes back to where you were in the section.
                     if (e.type == KeyEventType.KeyDown && e.key == Key.DirectionRight) entry.enter() else false
@@ -274,21 +316,27 @@ private fun HomePage(nav: TvNav, lib: TvLibrary) {
                 }
                 Spacer(Modifier.height(10.dp))
             }
+            val landed = { s: Section -> if (justEntered) justEntered = false else section = s }
             for (s in shown.filter { it != Section.SETTINGS }) {
                 RailItem(s.label, s.icon, open = railOpen, chosen = section == s,
-                    modifier = if (section == s) Modifier.focusRequester(railChosen) else Modifier) { section = s }
+                    modifier = if (section == s) Modifier.focusRequester(railChosen) else Modifier,
+                    onFocused = { landed(s) }) { section = s }
             }
             Spacer(Modifier.weight(1f))
             RailItem(Section.SETTINGS.label, Section.SETTINGS.icon, open = railOpen, chosen = section == Section.SETTINGS,
-                modifier = if (section == Section.SETTINGS) Modifier.focusRequester(railChosen) else Modifier) { section = Section.SETTINGS }
+                modifier = if (section == Section.SETTINGS) Modifier.focusRequester(railChosen) else Modifier,
+                onFocused = { landed(Section.SETTINGS) }) { section = Section.SETTINGS }
         }
     }
 }
 
-/** A section in the side bar: chosen as soon as it has focus. */
+/** A section in the side bar: chosen as soon as focus moves to it (`onFocused`). */
 @Composable
-private fun RailItem(label: String, icon: ImageVector, open: Boolean, chosen: Boolean, modifier: Modifier = Modifier, choose: () -> Unit) {
-    TvFocusable(onClick = choose, modifier = modifier.fillMaxWidth(), shape = RoundedCornerShape(50), grow = 1.02f, onFocused = choose) { focused ->
+private fun RailItem(
+    label: String, icon: ImageVector, open: Boolean, chosen: Boolean, modifier: Modifier = Modifier,
+    onFocused: () -> Unit, choose: () -> Unit,
+) {
+    TvFocusable(onClick = choose, modifier = modifier.fillMaxWidth(), shape = RoundedCornerShape(50), grow = 1.02f, onFocused = onFocused) { focused ->
         Row(
             Modifier
                 .fillMaxWidth()
@@ -388,22 +436,23 @@ private fun sectionFocus(page: String, keys: List<String>, entry: SectionEntry, 
 @Composable
 private fun MusicSection(nav: TvNav, lib: TvLibrary, entry: SectionEntry, autoFocus: Boolean) {
     val app = app()
-    var view by rememberSaveable { mutableStateOf("Albums") }
+    var view by rememberSaveable { mutableStateOf("Artists") }
     val source = app.repository.source
     val playlists by (source?.playlists ?: remember { MutableStateFlow(emptyList<SourcePlaylist>()) }).collectAsState()
     val folders by (source?.folders ?: remember { MutableStateFlow(emptyList<SourceFolder>()) }).collectAsState()
-    val views = listOf("Playlists", "Albums", "Artists")
+    val views = listOf("Artists", "Albums", "Playlists")
     val keys = when (view) {
         "Playlists" -> folders.filter { it.parent == null }.map { "f:${it.id}" } + playlists.filter { it.folder == null }.map { "p:${it.id}" }
         "Artists" -> lib.artists.map { it.first }
         else -> lib.albums.map { it.key }
     }
-    val focus = sectionFocus("Music", keys + views.map { "view:$it" }, entry, autoFocus)
+    val focus = sectionFocus("Music", keys + views.map { "view:$it" } + "all", entry, autoFocus)
     val holder = rememberSaveableStateHolder()
 
     Column(Modifier.fillMaxSize().padding(top = 27.dp)) {
         Row(Modifier.focusRestorer().padding(start = 36.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             for (v in views) TvButton(v, { view = v }, focus = focus, key = "view:$v", chosen = view == v, small = true, onFocused = { view = v })
+            TvButton("Shuffle All", { shuffle(app, nav, lib.songs) }, focus = focus, key = "all", small = true)
         }
         holder.SaveableStateProvider(view) {
             when (view) {
@@ -852,8 +901,7 @@ private fun SettingsSection(nav: TvNav, entry: SectionEntry, autoFocus: Boolean)
     val computer by TvPairing.paired.collectAsState()
     var forgetting by remember { mutableStateOf(false) }
     var picking by remember { mutableStateOf(false) }
-    val focus = sectionFocus("Settings", listOf("pair", "accent", "clicks", "updates", "about"), entry, autoFocus)
-    var clicks by remember { mutableStateOf(TvSounds.on) }
+    val focus = sectionFocus("Settings", listOf("pair", "accent", "updates", "about"), entry, autoFocus)
     var message by remember { mutableStateOf<Pair<String, String>?>(null) }
     val accentName = ACCENTS.firstOrNull { it.second == settings.colors.accent }?.first ?: "Custom"
 
@@ -871,10 +919,6 @@ private fun SettingsSection(nav: TvNav, entry: SectionEntry, autoFocus: Boolean)
             }
             SettingRow("Accent Color", "Used for what is playing and what is chosen", accentName, focus, "accent") {
                 picking = true
-            }
-            SettingRow("Click Sounds", "A soft click as you move and choose", if (clicks) "On" else "Off", focus, "clicks") {
-                clicks = !clicks
-                TvSounds.setOn(clicks)
             }
             SettingRow("Check for Updates", "This copy: ${BuildConfigInfo.versionName(context)}", null, focus, "updates") {
                 UpdateCheck.start()
