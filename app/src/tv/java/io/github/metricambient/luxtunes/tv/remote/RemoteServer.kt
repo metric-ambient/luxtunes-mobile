@@ -521,6 +521,7 @@ object RemoteServer {
                 "play" -> if (tracks.isNotEmpty()) player.play(tracks, c.optInt("start").coerceIn(0, tracks.lastIndex))
                 "shuffle_list" -> if (tracks.isNotEmpty()) player.shuffle(tracks)
                 "queue" -> if (tracks.isNotEmpty()) player.addToQueue(tracks)
+                "queue_end" -> if (tracks.isNotEmpty()) player.addToEnd(tracks)
                 "radio" -> tracks.firstOrNull()?.let { playRadio(app, appContext, it, c.optString("kind").ifEmpty { "song" }) }
             }
         }

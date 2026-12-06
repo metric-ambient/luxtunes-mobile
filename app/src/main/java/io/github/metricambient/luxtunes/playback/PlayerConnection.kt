@@ -345,6 +345,9 @@ class PlayerConnection(private val context: Context) {
         }
     }
 
+    /** Stop (keeping the list and the place), so the player's notification goes; Play carries on later. */
+    fun stop() = withController { it.stop() }
+
     /** After an error: try the item again from where it stopped. */
     fun retry() = withController { c ->
         if (c.playbackState == Player.STATE_IDLE) c.prepare()

@@ -31,6 +31,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Book
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Folder
@@ -99,6 +100,7 @@ import io.github.metricambient.luxtunes.data.Track
 import io.github.metricambient.luxtunes.data.fold
 import io.github.metricambient.luxtunes.data.shuffleGroups
 import io.github.metricambient.luxtunes.ui.Lux
+import io.github.metricambient.luxtunes.ui.LuxIcons
 import io.github.metricambient.luxtunes.ui.UpdateCheck
 import io.github.metricambient.luxtunes.ui.UpdateDialogs
 import io.github.metricambient.luxtunes.ui.app
@@ -498,11 +500,12 @@ private fun sectionFocus(page: String, keys: List<String>, entry: SectionEntry, 
 @Composable
 private fun MusicSection(nav: TvNav, lib: TvLibrary, entry: SectionEntry, autoFocus: Boolean) {
     val app = app()
-    var view by rememberSaveable { mutableStateOf("Artists") }
+    var view by rememberSaveable { mutableStateOf("Playlists") }
     val source = app.repository.source
-    val playlists by (source?.playlists ?: remember { MutableStateFlow(emptyList<SourcePlaylist>()) }).collectAsState()
-    val folders by (source?.folders ?: remember { MutableStateFlow(emptyList<SourceFolder>()) }).collectAsState()
-    val views = listOf("Artists", "Albums", "Playlists")
+    val allPlaylists by (source?.playlists ?: remember { MutableStateFlow(emptyList<SourcePlaylist>()) }).collectAsState()
+    val allFolders by (source?.folders ?: remember { MutableStateFlow(emptyList<SourceFolder>()) }).collectAsState()
+    val (folders, playlists) = remember(allFolders, allPlaylists, lib) { musicPlaylists(allFolders, allPlaylists) { app.repository.track(it) } }
+    val views = listOf("Playlists", "Artists", "Albums")
     val keys = when (view) {
         "Playlists" -> folders.filter { it.parent == null }.map { "f:${it.id}" } + playlists.filter { it.folder == null }.map { "p:${it.id}" }
         "Artists" -> lib.artists.map { it.first }
@@ -645,7 +648,7 @@ private class Spots {
 }
 
 /** A button on a list page's left side; `key` is also its place in the page's focus. */
-private class SideButton(val key: String, val label: String, val onClick: () -> Unit)
+private class SideButton(val key: String, val label: String, val icon: ImageVector, val onClick: () -> Unit)
 
 /**
  * An album, podcast, audiobook, or playlist: the cover, its name and a line under it, and
@@ -671,7 +674,9 @@ private fun ListPage(
                     // Right from a button: the row level with it.
                     if (e.type != KeyEventType.KeyDown || e.key != Key.DirectionRight) return@onPreviewKeyEvent false
                     val y = TvFocus.last[page]?.let { spots.buttons[it] } ?: return@onPreviewKeyEvent false
-                    if (TvFocus.last[page] == "play" && onShuffle != null) return@onPreviewKeyEvent false   // Play → Shuffle
+                    // Only from the last button in its row (Play → Shuffle, and along the small buttons).
+                    val last = setOfNotNull(if (onShuffle != null) "shuffle" else "play", more.lastOrNull()?.key)
+                    if (TvFocus.last[page] !in last) return@onPreviewKeyEvent false
                     val row = spots.nearestRow(y) ?: return@onPreviewKeyEvent false
                     runCatching { row.requestFocus() }.isSuccess
                 },
@@ -684,8 +689,8 @@ private fun ListPage(
                 TvButton("Play", { onPlay(0) }, spots.button("play"), focus = focus, key = "play")
                 if (onShuffle != null) TvButton("Shuffle", onShuffle, spots.button("shuffle"), focus = focus, key = "shuffle")
             }
-            for (b in more) {
-                TvButton(b.label, b.onClick, Modifier.padding(top = 10.dp).then(spots.button(b.key)), focus = focus, key = b.key)
+            if (more.isNotEmpty()) Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                for (b in more) TvIconButton(b.icon, b.label, b.onClick, spots.button(b.key), focus = focus, key = b.key)
             }
         }
         LazyColumn(Modifier.weight(1f)) {
@@ -796,8 +801,8 @@ private fun AlbumPage(nav: TvNav, album: TvAlbum) {
         onPlay = { play(app, nav, tracks, it) },
         onShuffle = if (music) ({ shuffle(app, nav, tracks) }) else null,
         more = if (!music) emptyList() else listOf(
-            SideButton("queue", "Add to Queue") { addToTvQueue(app, context, tracks) },
-            SideButton("radio", "Radio Mix") { startTvRadio(app, nav, context, album.first, "album") },
+            SideButton("queue", "Add to Queue", Icons.AutoMirrored.Filled.QueueMusic) { addToTvQueue(app, context, tracks) },
+            SideButton("radio", "Radio Mix", LuxIcons.RadioMix) { startTvRadio(app, nav, context, album.first, "album") },
         ),
     )
 }
@@ -820,9 +825,11 @@ private fun PlaylistPage(nav: TvNav, id: String) {
 @Composable
 private fun FolderPage(nav: TvNav, id: String) {
     val source = app().repository.source
-    val folders by (source?.folders ?: remember { MutableStateFlow(emptyList<SourceFolder>()) }).collectAsState()
-    val playlists by (source?.playlists ?: remember { MutableStateFlow(emptyList<SourcePlaylist>()) }).collectAsState()
-    val folder = folders.firstOrNull { it.id == id } ?: return Gone(nav)
+    val allFolders by (source?.folders ?: remember { MutableStateFlow(emptyList<SourceFolder>()) }).collectAsState()
+    val allPlaylists by (source?.playlists ?: remember { MutableStateFlow(emptyList<SourcePlaylist>()) }).collectAsState()
+    val repo = app().repository
+    val (folders, playlists) = remember(allFolders, allPlaylists) { musicPlaylists(allFolders, allPlaylists) { repo.track(it) } }
+    val folder = allFolders.firstOrNull { it.id == id } ?: return Gone(nav)
     val keys = folders.filter { it.parent == id }.map { "f:${it.id}" } + playlists.filter { it.folder == id }.map { "p:${it.id}" }
     val focus = rememberPageFocus("Folder:$id", keys)
     Column(Modifier.fillMaxSize().padding(top = 27.dp)) {

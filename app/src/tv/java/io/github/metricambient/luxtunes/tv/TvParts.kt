@@ -22,7 +22,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -218,21 +221,38 @@ fun TvFocusable(
     ) { content(focused) }
 }
 
-/** A rounded button: white when focused, `chosen` (the accent's place) or grey otherwise. */
+/**
+ * A rounded button: white when focused, `chosen` (the accent's place) or grey otherwise.
+ * `wide`: as wide as `modifier` makes it, the name centred (buttons stacked in a menu).
+ */
 @Composable
 fun TvButton(
     text: String, onClick: () -> Unit, modifier: Modifier = Modifier, focus: PageFocus? = null, key: String = text,
-    chosen: Boolean = false, small: Boolean = false, onFocused: () -> Unit = {},
+    chosen: Boolean = false, small: Boolean = false, onFocused: () -> Unit = {}, wide: Boolean = false,
 ) {
     TvFocusable(onClick, modifier, focus, key, shape = RoundedCornerShape(50), onFocused = onFocused) { focused ->
         Text(
             text, fontSize = if (small) 14.sp else 15.sp, maxLines = 1,
             fontWeight = if (focused || chosen) FontWeight.Bold else FontWeight.Normal,
             color = if (focused) TvColors.onFocus else if (chosen) Lux.background else Color.White,
+            textAlign = if (wide) TextAlign.Center else null,
             modifier = Modifier
+                .then(if (wide) Modifier.fillMaxWidth() else Modifier)
                 .background(if (focused) TvColors.focus else if (chosen) Color(0xFFDADADA) else TvColors.chip)
                 .padding(horizontal = if (small) 17.dp else 24.dp, vertical = if (small) 7.dp else 10.dp),
         )
+    }
+}
+
+/** A round button with only its icon (its name is for screen readers): white when focused, grey otherwise. */
+@Composable
+fun TvIconButton(
+    icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier, focus: PageFocus? = null, key: String = label,
+) {
+    TvFocusable(onClick, modifier.size(46.dp), focus, key, shape = CircleShape, grow = 1.1f) { focused ->
+        Box(Modifier.fillMaxSize().background(if (focused) TvColors.focus else TvColors.chip), contentAlignment = Alignment.Center) {
+            Icon(icon, label, tint = if (focused) TvColors.onFocus else Color.White, modifier = Modifier.size(24.dp))
+        }
     }
 }
 

@@ -1,5 +1,7 @@
 package io.github.metricambient.luxtunes.tv
 
+import io.github.metricambient.luxtunes.data.SourceFolder
+import io.github.metricambient.luxtunes.data.SourcePlaylist
 import io.github.metricambient.luxtunes.data.Track
 import io.github.metricambient.luxtunes.data.fold
 
@@ -82,4 +84,21 @@ class TvLibrary(items: List<Track>) {
                 tracks = list.sortedWith(compareBy({ it.discNumber }, { it.trackNumber }, { f(it.sortName) })),
             )
         }
+}
+
+/**
+ * The playlists Music shows: those with at least one song in them (lists of only movies, TV
+ * shows, podcasts, or audiobooks are left out), and the folders that hold any of them.
+ */
+fun musicPlaylists(
+    folders: List<SourceFolder>, playlists: List<SourcePlaylist>, track: (String) -> Track?,
+): Pair<List<SourceFolder>, List<SourcePlaylist>> {
+    val shown = playlists.filter { p -> p.trackIds.any { track(it)?.mediaKind == "music" } }
+    val parentOf = folders.associate { it.id to it.parent }
+    val keep = HashSet<String>()
+    for (p in shown) {
+        var f = p.folder
+        while (f != null && keep.add(f)) f = parentOf[f]
+    }
+    return folders.filter { it.id in keep } to shown
 }

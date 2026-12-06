@@ -256,7 +256,18 @@ private sealed interface RemotePage {
 }
 
 /** An album of the TV's library. */
-private class RemoteAlbum(val key: String, val name: String, val artist: String, val tracks: List<Track>)
+private class RemoteAlbum(val key: String, val name: String, val artist: String, val tracks: List<Track>) {
+    val cover: Track? get() = coverOf(tracks)
+}
+
+/** Whether the library says an item has art. */
+private fun hasArt(t: Track): Boolean = t.raw["artwork"] != false
+
+/** The first of these items with art, for a list's cover; null when none has any. */
+private fun coverOf(tracks: List<Track>): Track? = tracks.firstOrNull { hasArt(it) }
+
+/** A soft pastel color that stays the same for the same name: the cover of a list with no art. */
+private fun pastelFor(name: String): Color = Color.hsl(((name.hashCode().toLong() and 0xFFFFFFFFL) % 360).toFloat(), 0.45f, 0.72f)
 
 /** The TV's library, grouped and sorted (each name folded once). */
 private class RemoteLibrary(library: TvRemote.Library?) {
@@ -271,9 +282,10 @@ private class RemoteLibrary(library: TvRemote.Library?) {
     }.sortedWith(compareBy({ f(it.tracks.first().browseSortArtist) }, { it.tracks.first().year }, { f(it.tracks.first().sortAlbum) }))
     val artists: List<Pair<String, List<RemoteAlbum>>> = albums.groupBy { it.artist }.toList()
         .sortedBy { f(it.second.first().tracks.first().browseSortArtist) }
+    /** Playlists with at least one song (lists of only movies, TV shows, and the like are left out). */
     val playlists: List<Pair<String, List<Track>>> = library?.playlists.orEmpty().map { (name, ids) ->
         name to ids.mapNotNull { library?.byId?.get(it) }
-    }
+    }.filter { (_, tracks) -> tracks.any { it.mediaKind == "music" } }
     private val byKey = albums.associateBy { it.key }
     fun album(key: String) = byKey[key]
 
@@ -325,11 +337,11 @@ fun TvRemoteScreens(tv: KnownTv) {
 
 @Composable
 private fun RemoteHome(lib: RemoteLibrary, loading: Boolean, go: (RemotePage) -> Unit) {
-    var tab by remember { mutableStateOf("Artists") }
+    var tab by remember { mutableStateOf("Playlists") }
     var query by remember { mutableStateOf("") }
     Column(Modifier.fillMaxSize()) {
         LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(listOf("Artists", "Albums", "Playlists", "Songs", "Search")) { t ->
+            items(listOf("Playlists", "Artists", "Albums", "Songs", "Search")) { t ->
                 val chosen = t == tab
                 Text(
                     t, color = if (chosen) Lux.onAccent else Lux.text, fontSize = 14.sp,
@@ -345,15 +357,18 @@ private fun RemoteHome(lib: RemoteLibrary, loading: Boolean, go: (RemotePage) ->
         when (tab) {
             "Artists" -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 8.dp)) {
                 items(lib.artists, key = { it.first }) { (name, albums) ->
-                    RemoteRow(albums.first().tracks.first(), name, plural(albums.size, "album"), round = true) { go(RemotePage.Artist(name)) }
+                    RemoteRow(albums.firstNotNullOfOrNull { it.cover }, name, plural(albums.size, "album"), round = true) { go(RemotePage.Artist(name)) }
                 }
             }
             "Albums" -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 8.dp)) {
-                items(lib.albums, key = { it.key }) { a -> RemoteRow(a.tracks.first(), a.name, a.artist) { go(RemotePage.Album(a.key)) } }
+                items(lib.albums, key = { it.key }) { a -> RemoteRow(a.cover, a.name, a.artist) { go(RemotePage.Album(a.key)) } }
             }
             "Playlists" -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 8.dp)) {
                 itemsIndexed(lib.playlists) { i, (name, tracks) ->
-                    RemoteRow(tracks.firstOrNull(), name, plural(tracks.size, "song")) { go(RemotePage.Playlist(i)) }
+                    val cover = coverOf(tracks)
+                    RemoteRow(cover, name, plural(tracks.size, "song"), fallback = if (cover == null) pastelFor(name) else null) {
+                        go(RemotePage.Playlist(i))
+                    }
                 }
             }
             "Songs" -> RemoteSongs(lib.songs, numbered = false)
@@ -388,12 +403,12 @@ private fun RemoteArtistPage(name: String, albums: List<RemoteAlbum>, go: (Remot
                 if (songs.isNotEmpty()) Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     RemoteButton("Shuffle Songs") { TvRemote.shuffle(songs.map { it.id }) }
                     OutlinedButton(onClick = { TvRemote.play(shuffleGroups(songs) { it.albumKey }.map { it.id }) }) { Text("Shuffle Albums") }
-                    OutlinedButton(onClick = { TvRemote.radio(songs.first().id, "artist") }) { Text("Radio Mix") }
+                    OutlinedButton(onClick = { TvRemote.radio(songs.first().id, "artist") }) { RadioLabel() }
                 }
             }
         }
         items(albums, key = { it.key }) { a ->
-            RemoteRow(a.tracks.first(), a.name, a.tracks.first().year.takeIf { it > 0 }?.toString() ?: plural(a.tracks.size, "song")) {
+            RemoteRow(a.cover, a.name, a.tracks.first().year.takeIf { it > 0 }?.toString() ?: plural(a.tracks.size, "song")) {
                 go(RemotePage.Album(a.key))
             }
         }
@@ -414,7 +429,8 @@ private fun RemoteListPage(
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 12.dp)) {
         item {
             Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                RemoteArt(tracks.firstOrNull(), Modifier.size(120.dp).clip(RoundedCornerShape(8.dp)), 512)
+                val cover = coverOf(tracks)
+                RemoteArt(cover?.id, Modifier.size(120.dp).clip(RoundedCornerShape(8.dp)), 512, if (cover == null) pastelFor(title) else null)
                 Column(Modifier.padding(start = 16.dp)) {
                     Text(title, color = Lux.text, fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 3, overflow = TextOverflow.Ellipsis)
                     Text(line, color = Lux.dim, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -427,7 +443,7 @@ private fun RemoteListPage(
                 OutlinedButton(onClick = { TvRemote.addToQueue(ids) ; Notice.show("Added to the TV's queue.") }) { Text("Add to Queue") }
             }
             if (album && tracks.isNotEmpty()) Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
-                OutlinedButton(onClick = { TvRemote.radio(tracks.first().id, "album") }) { Text("Radio Mix") }
+                OutlinedButton(onClick = { TvRemote.radio(tracks.first().id, "album") }) { RadioLabel() }
             }
         }
         itemsIndexed(tracks, key = { i, t -> "$i:${t.id}" }) { i, t ->
@@ -462,20 +478,21 @@ private fun RemoteSongRow(t: Track, number: String?, second: String? = null, onC
         Box {
             IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "More", tint = Lux.icon) }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                DropdownMenuItem(text = { Text("Start Radio Mix from Song") }, onClick = { menu = false; TvRemote.radio(t.id) })
                 DropdownMenuItem(text = { Text("Add to Queue") }, onClick = { menu = false; TvRemote.addToQueue(listOf(t.id)); Notice.show("Added to the TV's queue.") })
-                DropdownMenuItem(text = { Text("Start Radio Mix") }, onClick = { menu = false; TvRemote.radio(t.id) })
+                DropdownMenuItem(text = { Text("Add to End of Queue") }, onClick = { menu = false; TvRemote.addToEnd(listOf(t.id)); Notice.show("Added to the end of the TV's queue.") })
             }
         }
     }
 }
 
 @Composable
-private fun RemoteRow(art: Track?, title: String, line: String, round: Boolean = false, onClick: () -> Unit) {
+private fun RemoteRow(art: Track?, title: String, line: String, round: Boolean = false, fallback: Color? = null, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        RemoteArt(art, Modifier.size(52.dp).clip(if (round) CircleShape else RoundedCornerShape(6.dp)), 256)
+        RemoteArt(art?.id, Modifier.size(52.dp).clip(if (round) CircleShape else RoundedCornerShape(6.dp)), 256, fallback)
         Column(Modifier.padding(start = 14.dp).weight(1f)) {
             Text(title, color = Lux.text, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(line, color = Lux.dim, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -483,15 +500,12 @@ private fun RemoteRow(art: Track?, title: String, line: String, round: Boolean =
     }
 }
 
-/** An item's picture, from the TV. */
+/** An item's picture, from the TV; with no item, a note on `fallback` (or the usual grey). */
 @Composable
-private fun RemoteArt(t: Track?, modifier: Modifier, size: Int) = RemoteArt(t?.id, modifier, size)
-
-@Composable
-private fun RemoteArt(id: String?, modifier: Modifier, size: Int) {
+private fun RemoteArt(id: String?, modifier: Modifier, size: Int, fallback: Color? = null) {
     val file by produceState<java.io.File?>(null, id, size) { value = id?.let { TvRemote.art(it, size) } }
-    Box(modifier.background(Lux.placeholder), contentAlignment = Alignment.Center) {
-        Icon(Icons.Filled.MusicNote, null, tint = Lux.dim, modifier = Modifier.size(22.dp))
+    Box(modifier.background(fallback ?: Lux.placeholder), contentAlignment = Alignment.Center) {
+        if (fallback == null) Icon(Icons.Filled.MusicNote, null, tint = Lux.dim, modifier = Modifier.size(22.dp))
         file?.let { AsyncImage(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
     }
 }
@@ -565,19 +579,19 @@ private fun RemotePlaying() {
                     Text(formatTime(s.duration), color = Lux.dim, fontSize = 12.sp)
                 }
                 Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = { TvRemote.toggleShuffle() }) {
-                        Icon(Icons.Filled.Shuffle, "Shuffle", tint = if (s.shuffle) Lux.accent else Lux.icon)
+                    // The same buttons as the phone's own Now Playing.
+                    ToggleButton(if (s.shuffle) LuxIcons.ShuffleOn else LuxIcons.Shuffle, "Shuffle", s.shuffle) { TvRemote.toggleShuffle() }
+                    IconButton(onClick = { TvRemote.previous() }, modifier = Modifier.size(64.dp)) {
+                        Icon(Icons.Filled.SkipPrevious, "Previous", tint = Lux.icon, modifier = Modifier.size(56.dp))
                     }
-                    IconButton(onClick = { TvRemote.previous() }) { Icon(Icons.Filled.SkipPrevious, "Previous", tint = Lux.text, modifier = Modifier.size(36.dp)) }
-                    IconButton(onClick = { TvRemote.togglePlay() }, modifier = Modifier.size(64.dp).clip(CircleShape).background(Lux.accent)) {
-                        Icon(if (s.playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, if (s.playing) "Pause" else "Play",
-                            tint = Lux.onAccent, modifier = Modifier.size(38.dp))
+                    PlayPauseButton(s.playing) { TvRemote.togglePlay() }
+                    IconButton(onClick = { TvRemote.next() }, modifier = Modifier.size(64.dp)) {
+                        Icon(Icons.Filled.SkipNext, "Next", tint = Lux.icon, modifier = Modifier.size(56.dp))
                     }
-                    IconButton(onClick = { TvRemote.next() }) { Icon(Icons.Filled.SkipNext, "Next", tint = Lux.text, modifier = Modifier.size(36.dp)) }
-                    IconButton(onClick = { TvRemote.cycleRepeat() }) {
-                        Icon(if (s.repeat == "one") Icons.Filled.RepeatOne else Icons.Filled.Repeat, "Repeat",
-                            tint = if (s.repeat != "off") Lux.accent else Lux.icon)
-                    }
+                    ToggleButton(
+                        when (s.repeat) { "one" -> LuxIcons.RepeatOneOn; "all" -> LuxIcons.RepeatOn; else -> LuxIcons.Repeat },
+                        "Repeat", s.repeat != "off",
+                    ) { TvRemote.cycleRepeat() }
                 }
             }
             Row(Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -604,6 +618,13 @@ private fun RemotePlaying() {
 }
 
 // ---- Small pieces ---------------------------------------------------------------------------------------
+
+@Composable
+private fun RadioLabel() {
+    Icon(LuxIcons.RadioMix, null, modifier = Modifier.size(18.dp))
+    Spacer(Modifier.width(6.dp))
+    Text("Radio Mix")
+}
 
 @Composable
 private fun RemoteButton(label: String, enabled: Boolean = true, onClick: () -> Unit) {

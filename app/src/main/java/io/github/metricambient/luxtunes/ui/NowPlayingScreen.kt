@@ -362,7 +362,7 @@ private fun WifiSyncBar(nav: NavHostController) {
 
 /** Shuffle or repeat: in the accent color with a dot under it when on. */
 @Composable
-private fun ToggleButton(icon: ImageVector, label: String, on: Boolean, onClick: () -> Unit) {
+internal fun ToggleButton(icon: ImageVector, label: String, on: Boolean, onClick: () -> Unit) {
     Box(
         Modifier
             .size(56.dp)
@@ -381,7 +381,7 @@ private fun ToggleButton(icon: ImageVector, label: String, on: Boolean, onClick:
  * solid button as before (accent while playing, grey while paused).
  */
 @Composable
-private fun PlayPauseButton(playing: Boolean, onClick: () -> Unit) {
+internal fun PlayPauseButton(playing: Boolean, onClick: () -> Unit) {
     val material = Lux.style == ThemeStyle.MATERIAL
     val accent = Lux.accent
     Box(

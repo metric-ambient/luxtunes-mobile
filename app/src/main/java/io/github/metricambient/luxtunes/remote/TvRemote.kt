@@ -161,6 +161,11 @@ object TvRemote {
                     connection = Connection(now, c.factory)
                     _status.value = Status.Connected(now)
                     startPolling()
+                    // The phone's own music stops (its notification goes); the TV's takes its place.
+                    android.os.Handler(android.os.Looper.getMainLooper()).post {
+                        (appContext as? io.github.metricambient.luxtunes.LuxTunesApp)?.player?.stop()
+                    }
+                    TvRemoteService.start(appContext)
                     Connect.OK
                 }
                 403 -> Connect.NOT_PAIRED
@@ -440,6 +445,7 @@ object TvRemote {
     fun play(ids: List<String>, start: Int = 0) = send(JSONObject().put("do", "play").put("ids", ids(ids)).put("start", start))
     fun shuffle(ids: List<String>) = send(JSONObject().put("do", "shuffle_list").put("ids", ids(ids)))
     fun addToQueue(ids: List<String>) = send(JSONObject().put("do", "queue").put("ids", ids(ids)))
+    fun addToEnd(ids: List<String>) = send(JSONObject().put("do", "queue_end").put("ids", ids(ids)))
     fun radio(id: String, kind: String = "song") = send(JSONObject().put("do", "radio").put("ids", ids(listOf(id))).put("kind", kind))
 
     // ---- Requests -----------------------------------------------------------------------------------

@@ -66,13 +66,20 @@ fun addToTvQueue(app: LuxTunesApp, context: Context, tracks: List<Track>) {
     Toast.makeText(context, "Added to the queue.", Toast.LENGTH_SHORT).show()
 }
 
+/** Add to End of Queue: plays after everything already in the queue. */
+fun addToTvQueueEnd(app: LuxTunesApp, context: Context, tracks: List<Track>) {
+    if (tracks.isEmpty()) return
+    app.player.addToEnd(tracks)
+    Toast.makeText(context, "Added to the end of the queue.", Toast.LENGTH_SHORT).show()
+}
+
 /** The small menu a song's ⋮ button opens. */
 @Composable
 fun SongMenu(nav: TvNav, t: Track, close: () -> Unit) {
     val app = app()
     val context = LocalContext.current
     Dialog(onDismissRequest = close) {
-        val focus = rememberPageFocus("Menu:${t.id}", listOf("radio", "queue"))
+        val focus = rememberPageFocus("Menu:${t.id}", listOf("radio", "queue", "end"))
         Column(
             Modifier.width(320.dp).background(TvColors.row, RoundedCornerShape(14.dp)).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -82,10 +89,12 @@ fun SongMenu(nav: TvNav, t: Track, close: () -> Unit) {
             Text(t.artist, color = TvColors.second, fontSize = 13.sp, maxLines = 1)
             Box(Modifier.padding(top = 4.dp)) {}
             if (t.mediaKind == "music") {
-                TvButton("Start Radio Mix from This Song", { close(); startTvRadio(app, nav, context, t) },
-                    Modifier.fillMaxWidth(), focus = focus, key = "radio")
+                TvButton("Start Radio Mix from Song", { close(); startTvRadio(app, nav, context, t) },
+                    Modifier.fillMaxWidth(), focus = focus, key = "radio", wide = true)
             }
-            TvButton("Add to Queue", { close(); addToTvQueue(app, context, t) }, Modifier.fillMaxWidth(), focus = focus, key = "queue")
+            TvButton("Add to Queue", { close(); addToTvQueue(app, context, t) }, Modifier.fillMaxWidth(), focus = focus, key = "queue", wide = true)
+            TvButton("Add to End of Queue", { close(); addToTvQueueEnd(app, context, listOf(t)) }, Modifier.fillMaxWidth(),
+                focus = focus, key = "end", wide = true)
         }
     }
 }
