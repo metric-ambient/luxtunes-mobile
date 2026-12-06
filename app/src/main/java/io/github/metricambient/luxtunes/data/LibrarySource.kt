@@ -40,6 +40,6 @@ interface LibrarySource {
     fun rated(id: String, rating: Int) {}
 }
 
-data class SourcePlaylist(val id: String, val name: String, val folder: String?, val trackIds: List<String>)
+data class SourcePlaylist(val id: String, val name: String, val folder: String?, val trackIds: List<String>, val smart: Boolean = false)
 
 data class SourceFolder(val id: String, val name: String, val parent: String?)

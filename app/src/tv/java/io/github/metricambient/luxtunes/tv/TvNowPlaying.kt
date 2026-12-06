@@ -263,7 +263,7 @@ fun NowPlayingPage(nav: TvNav, lib: TvLibrary) {
     }
 }
 
-/** Back, Shuffle, Previous, Play/Pause, Next, and Repeat, as in the phone app; then Radio Mix and Add to Queue. */
+/** Back, Shuffle, Previous, Play/Pause, Next, and Repeat, as in the phone app; then Radio Mix. */
 @Composable
 private fun Controls(
     nav: TvNav, t: Track?, playing: Boolean, shuffle: Boolean, repeatMode: Int, playButton: FocusRequester,
@@ -302,7 +302,6 @@ private fun Controls(
         if (t != null && t.mediaKind == "music") {
             LabeledButton(LuxIcons.RadioMix, "Radio Mix") { startTvRadio(app, nav, context, t) }
         }
-        if (t != null) LabeledButton(Icons.AutoMirrored.Filled.QueueMusic, "Add to Queue") { addToTvQueue(app, context, t) }
     }
 }
 

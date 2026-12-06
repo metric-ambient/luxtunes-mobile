@@ -521,12 +521,13 @@ private fun RemoteListPage(
             }
         }
         itemsIndexed(tracks, key = { i, t -> "$i:${t.id}" }) { i, t ->
-            val remove: (() -> Unit)? = if (edits && playlist != null && !playlist.smart) {
+            val plain = playlist?.takeIf { edits && !it.smart }
+            val remove: (() -> Unit)? = plain?.let { p ->
                 {
-                    TvRemote.removeFromPlaylist(playlist.id, playlist.positions[i], t.id)
-                    Notice.show("Removed from “${playlist.name}”.")
+                    TvRemote.removeFromPlaylist(p.id, p.positions[i], t.id)
+                    Notice.show("Removed from “${p.name}”.")
                 }
-            } else null
+            }
             RemoteSongRow(t, if (numbered) numbers[i] else null, remove = remove) { TvRemote.play(ids, i) }
         }
     }

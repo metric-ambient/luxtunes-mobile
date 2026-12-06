@@ -261,7 +261,8 @@ class PlayerConnection(private val context: Context) {
     }
 
     /** The whole library, for shuffle's "albums heard lately". */
-    private fun allSongs() = repository.state.value.allTracks
+    /** Every song there is to shuffle among: the TV's streamed library, else the phone's. */
+    private fun allSongs() = repository.source?.items?.value ?: repository.state.value.allTracks
 
     // Where the songs added with "Add to Queue" end, so the next ones go after them.
     private var upNextEnd = 0
@@ -395,14 +396,15 @@ class PlayerConnection(private val context: Context) {
         val now = c.currentMediaItemIndex
         val ids = (0 until count).map { c.getMediaItemAt(it).mediaId }
         if (count == 0 || now !in ids.indices) { setShuffle(!shuffled, ids); return@withController }
-        val library = repository.state.value
         val currentId = ids[now]
         if (!shuffled) {
             // Worked out away from the screen's thread (a long list takes a moment).
             if (count >= BIG_LIST) _busy.value = "Shuffling ${"%,d".format(count)} songs…"
             scope.launch {
-                val rest = ids.filterIndexed { i, _ -> i != now }.mapNotNull { library.byId[it] }
-                val order = withContext(Dispatchers.Default) { Shuffle.order(rest, library.allTracks).map { it.id } }
+                // (repository.track finds the TV's streamed items too, not only the phone's library.)
+                val rest = ids.filterIndexed { i, _ -> i != now }.mapNotNull { repository.track(it) }
+                val all = allSongs()
+                val order = withContext(Dispatchers.Default) { Shuffle.order(rest, all).map { it.id } }
                 _busy.value = null
                 if (c.currentMediaItem?.mediaId != currentId || c.mediaItemCount != count) return@launch   // the list changed meanwhile
                 setShuffle(true, ids)
@@ -410,7 +412,7 @@ class PlayerConnection(private val context: Context) {
             }
         } else {
             // Songs added while shuffled are already at the end of `unshuffled`.
-            val original = unshuffled.filter { library.byId[it] != null }.ifEmpty { ids }
+            val original = unshuffled.filter { repository.track(it) != null }.ifEmpty { ids }
             setShuffle(false, emptyList())
             rearrange(c, if (currentId in original) original else listOf(currentId) + original, currentId, now)
         }
@@ -418,11 +420,10 @@ class PlayerConnection(private val context: Context) {
 
     /** Swap everything around the playing song (at `now`) for `newOrder`, so it doesn't stop. */
     private fun rearrange(c: MediaController, newOrder: List<String>, currentId: String, now: Int) {
-        val library = repository.state.value
         val count = c.mediaItemCount
         val at = newOrder.indexOf(currentId)
-        val before = newOrder.take(at).mapNotNull { id -> library.byId[id]?.let { repository.requestItem(it) } }
-        val after = newOrder.drop(at + 1).mapNotNull { id -> library.byId[id]?.let { repository.requestItem(it) } }
+        val before = newOrder.take(at).mapNotNull { id -> repository.track(id)?.let { repository.requestItem(it) } }
+        val after = newOrder.drop(at + 1).mapNotNull { id -> repository.track(id)?.let { repository.requestItem(it) } }
         if (now + 1 < count) c.removeMediaItems(now + 1, count)
         if (now > 0) c.removeMediaItems(0, now)
         c.addMediaItems(0, before)

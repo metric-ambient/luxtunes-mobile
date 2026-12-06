@@ -131,6 +131,7 @@ data class AppSettings(
     val smartAtEnd: Boolean = false,             // Playlists tab: smart playlists after the others
     val keepOriginals: Boolean = false,          // Add Folder: copy the songs instead of moving them
     val followLyrics: Boolean = true,            // timed lyrics: light up the line being sung
+    val hideRatings: Boolean = false,            // Now Playing: no stars (the art takes their room)
     val groupCompilations: Boolean = true,       // Artists: compilation songs under the compilation
     val excludeFeatured: Boolean = false,        // artist pages: no "Featured On" section
     val artistPlay: ArtistPlay = ArtistPlay.FROM_TOP,
@@ -210,6 +211,7 @@ class Prefs(context: Context) {
             smartAtEnd = sp.getBoolean("smartAtEnd", d.smartAtEnd),
             keepOriginals = sp.getBoolean("keepOriginals", d.keepOriginals),
             followLyrics = sp.getBoolean("followLyrics", d.followLyrics),
+            hideRatings = sp.getBoolean("hideRatings", d.hideRatings),
             groupCompilations = sp.getBoolean("groupCompilations", d.groupCompilations),
             excludeFeatured = sp.getBoolean("excludeFeatured", d.excludeFeatured),
             artistPlay = enumOf(sp.getString("artistPlay", null), d.artistPlay),
@@ -292,6 +294,7 @@ class Prefs(context: Context) {
             .putBoolean("smartAtEnd", s.smartAtEnd)
             .putBoolean("keepOriginals", s.keepOriginals)
             .putBoolean("followLyrics", s.followLyrics)
+            .putBoolean("hideRatings", s.hideRatings)
             .putBoolean("groupCompilations", s.groupCompilations)
             .putBoolean("excludeFeatured", s.excludeFeatured)
             .putString("artistPlay", s.artistPlay.name)

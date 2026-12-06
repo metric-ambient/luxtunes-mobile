@@ -1,5 +1,8 @@
 package io.github.metricambient.luxtunes.ui
 
+import androidx.compose.material.icons.filled.Tv
+import io.github.metricambient.luxtunes.remote.TvRemote
+
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
@@ -246,12 +249,15 @@ fun HomeScreen(nav: NavHostController) {
     val wifiItem = if (!wifi.on) emptyList() else listOf(MoreItem("Wi-Fi Sync", Icons.Filled.Wifi) {
         nav.go(wifi.computers.singleOrNull()?.let { Routes.wifiSync(it.computer.fingerprint) } ?: Routes.SETTINGS_WIFI)
     })
+    // Connect to TV, once a TV has been paired.
+    val tvs by TvRemote.known.collectAsState()
+    val tvItem = if (tvs.isEmpty()) emptyList() else listOf(MoreItem("Connect to TV", Icons.Filled.Tv) { nav.go(Routes.SETTINGS_TV) })
     val more = listOf(
         MoreItem("Search", Icons.Filled.Search) { nav.go(Routes.SEARCH) },
         MoreItem("Radio Mix", LuxIcons.RadioMix) { nav.go(Routes.RADIO) },
     ) + sleep + listOf(
         MoreItem("Add Folder to Library…", Icons.Filled.CreateNewFolder) { AddFolder.show() },
-    ) + wifiItem + listOf(
+    ) + wifiItem + tvItem + listOf(
         MoreItem("Rescan Device", Icons.Filled.Sync) { Notice.show("Looking for a new sync…"); app.repository.refreshAsync() },
         MoreItem("Change Theme", Icons.Filled.Palette) { nav.go(Routes.SETTINGS_THEME) },
         MoreItem("Check for Updates", Icons.Filled.SystemUpdate) { UpdateCheck.start() },

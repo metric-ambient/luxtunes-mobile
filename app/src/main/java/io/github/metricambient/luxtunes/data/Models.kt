@@ -58,11 +58,15 @@ data class Track(
     val displayName: String get() = nameWithFeatured(name, featuredArtist)
 
     /**
-     * Long items remember where you stopped: podcasts and audiobooks (bookmarkable, as LuxTunes
-     * sets them), and movies and TV episodes.
+     * Long items remember where you stopped: podcasts, audiobooks, movies, and TV episodes, and
+     * other items LuxTunes marks bookmarkable. Songs never do (even when marked).
      */
     val remembersPlace: Boolean
-        get() = (raw["bookmarkable"] as? Number)?.toLong()?.let { it != 0L } == true || isVideo
+        get() = when (mediaKind) {
+            "music" -> false
+            "podcast", "audiobook" -> true
+            else -> isVideo || (raw["bookmarkable"] as? Number)?.toLong()?.let { it != 0L } == true
+        }
 
     /** Movies and TV episodes play in the video screen. */
     val isVideo: Boolean get() = mediaKind == "movie" || mediaKind == "tvshow"

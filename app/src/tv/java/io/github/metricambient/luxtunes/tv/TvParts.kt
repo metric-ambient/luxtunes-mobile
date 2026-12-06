@@ -11,6 +11,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.aspectRatio
@@ -107,6 +108,11 @@ class TvNav {
 
     fun back() {
         if (stack.size > 1) stack.removeAt(stack.lastIndex)
+    }
+
+    /** Back to the home page, whatever was opened on the way. */
+    fun home() {
+        while (stack.size > 1) stack.removeAt(stack.lastIndex)
     }
 }
 
@@ -244,14 +250,31 @@ fun TvButton(
     }
 }
 
-/** A round button with only its icon (its name is for screen readers): white when focused, grey otherwise. */
+/**
+ * A small button: its icon, and `text` beside it if given (otherwise round, its name only for
+ * screen readers). White when focused, grey otherwise.
+ */
 @Composable
 fun TvIconButton(
     icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier, focus: PageFocus? = null, key: String = label,
+    text: String? = null,
 ) {
-    TvFocusable(onClick, modifier.size(46.dp), focus, key, shape = CircleShape, grow = 1.1f) { focused ->
-        Box(Modifier.fillMaxSize().background(if (focused) TvColors.focus else TvColors.chip), contentAlignment = Alignment.Center) {
-            Icon(icon, label, tint = if (focused) TvColors.onFocus else Color.White, modifier = Modifier.size(24.dp))
+    if (text == null) {
+        TvFocusable(onClick, modifier.size(46.dp), focus, key, shape = CircleShape, grow = 1.1f) { focused ->
+            Box(Modifier.fillMaxSize().background(if (focused) TvColors.focus else TvColors.chip), contentAlignment = Alignment.Center) {
+                Icon(icon, label, tint = if (focused) TvColors.onFocus else Color.White, modifier = Modifier.size(24.dp))
+            }
+        }
+        return
+    }
+    TvFocusable(onClick, modifier.height(46.dp), focus, key, shape = RoundedCornerShape(50), grow = 1.08f) { focused ->
+        Row(
+            Modifier.fillMaxHeight().background(if (focused) TvColors.focus else TvColors.chip).padding(start = 14.dp, end = 18.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(icon, label, tint = if (focused) TvColors.onFocus else Color.White, modifier = Modifier.size(22.dp))
+            Text(text, fontSize = 15.sp, maxLines = 1, color = if (focused) TvColors.onFocus else Color.White,
+                fontWeight = if (focused) FontWeight.Bold else FontWeight.Normal, modifier = Modifier.padding(start = 8.dp))
         }
     }
 }
@@ -339,20 +362,22 @@ fun pastelFor(name: String): Color {
 }
 
 /**
- * Lists and grids scroll only when what has focus would be cut off, and then bring it in with
- * `margin` beside it (the same room the lists leave at their ends, so the first item comes back
- * to where it started). The TV's usual scrolling instead keeps the focused item at a set place.
+ * Lists and grids scroll only when what has focus would be cut off or come within `margin` of an
+ * edge, and then bring it in with `margin` beside it (the same room the lists leave at their
+ * ends). The TV's usual scrolling instead keeps the focused item at a set place.
  */
 @OptIn(ExperimentalFoundationApi::class)
 class CalmScrolling(private val margin: Float) : BringIntoViewSpec {
     override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
         val end = offset + size
         val room = margin.coerceAtMost(((containerSize - size) / 2f).coerceAtLeast(0f))
+        // Within `room` of an edge counts as cut off too: a list scrolled back to its start (whose
+        // first item can land right at the edge) then comes to rest with its usual room again.
         return when {
-            offset >= 0f && end <= containerSize -> 0f
             size >= containerSize -> offset
-            offset < 0 -> offset - room
-            else -> end - containerSize + room
+            offset < room -> offset - room
+            end > containerSize - room -> end - containerSize + room
+            else -> 0f
         }
     }
 }

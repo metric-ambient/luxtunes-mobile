@@ -257,7 +257,7 @@ class StreamingLibrary(context: Context, val computer: PairedComputer) : Library
         val known = playlists.map { it.id }.toSet()
         madeHere.entries.removeAll { it.key in known || now - it.value.second > 120_000 }
         deletedHere.entries.removeAll { it.key !in known || now - it.value > 120_000 }
-        _playlists.value = playlists.filter { it.id !in deletedHere } + madeHere.values.map { it.first }
+        _playlists.value = playlists.filter { !deletedHere.containsKey(it.id) } + madeHere.values.map { it.first }
         _folders.value = folders
         version = json.optString("version").ifBlank { null }
     }

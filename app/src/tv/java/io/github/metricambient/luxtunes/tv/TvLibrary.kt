@@ -64,6 +64,10 @@ class TvLibrary(items: List<Track>) {
         }
         .sortedBy { f(it.name) }
 
+    /** Artist and album names, folded once, for Search. */
+    val artistText: List<String> = artists.map { f(it.first) }
+    val albumText: List<String> = albums.map { f(it.name + " " + it.artist) }
+
     private val everyAlbum: Map<String, TvAlbum> =
         (albums + podcasts + audiobooks + shows.flatMap { it.seasons }).associateBy { it.key }
 

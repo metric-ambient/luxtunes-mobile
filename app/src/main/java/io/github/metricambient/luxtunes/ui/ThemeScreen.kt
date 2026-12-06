@@ -151,6 +151,11 @@ fun ThemeSettingsScreen(nav: NavHostController) {
             "For songs with timed lyrics, the line being sung is lit up and kept in the middle.",
             s.followLyrics,
         ) { on -> prefs.update { it.copy(followLyrics = on) } }
+        ToggleRow(
+            "Hide Ratings",
+            "No stars in Now Playing; the album art moves down into their space.",
+            s.hideRatings,
+        ) { on -> prefs.update { it.copy(hideRatings = on) } }
         Spacer(Modifier.height(24.dp))
     }
 
