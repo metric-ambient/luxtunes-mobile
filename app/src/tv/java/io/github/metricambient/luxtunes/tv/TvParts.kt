@@ -51,9 +51,11 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
@@ -91,6 +93,7 @@ sealed interface TvPage {
     data class Folder(val id: String) : TvPage
     data class Playlist(val id: String) : TvPage
     data object NowPlaying : TvPage
+    data object Radio : TvPage
     data object Video : TvPage
     data object Pair : TvPage
 }
@@ -347,6 +350,21 @@ fun TvCard(
             modifier = Modifier.padding(top = 8.dp))
         if (subtitle != null) Text(subtitle, color = TvColors.second, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
+}
+
+/**
+ * A row as wide as its place plus `by` on each side, drawn that far out to the left: with the
+ * same content padding, its first card lines up with the page, and a growing card at either
+ * end has room instead of being cut off.
+ */
+fun Modifier.bleed(by: Dp): Modifier = layout { measurable, constraints ->
+    val extra = by.roundToPx()
+    val wide = if (constraints.hasBoundedWidth) constraints.copy(
+        minWidth = constraints.minWidth + 2 * extra, maxWidth = constraints.maxWidth + 2 * extra,
+    ) else constraints
+    val placeable = measurable.measure(wide)
+    val width = if (constraints.hasBoundedWidth) constraints.maxWidth else placeable.width
+    layout(width, placeable.height) { placeable.place(-extra, 0) }
 }
 
 /** Whether the library says an item has art (sources that do not say are taken to have it). */

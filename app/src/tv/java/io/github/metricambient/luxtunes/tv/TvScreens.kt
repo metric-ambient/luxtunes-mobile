@@ -171,6 +171,7 @@ fun TvRoot() {
                     is TvPage.Folder -> WithRail(nav) { FolderPage(nav, page.id) }
                     is TvPage.Playlist -> WithRail(nav) { PlaylistPage(nav, page.id) }
                     TvPage.NowPlaying -> NowPlayingPage(nav, lib)
+                    TvPage.Radio -> WithRail(nav) { RadioPage(nav) }
                     TvPage.Video -> VideoPage(nav)
                     TvPage.Pair -> PairPage(nav)
                 }
@@ -510,6 +511,12 @@ private fun RailNowPlaying(t: Track, open: Boolean, onClick: () -> Unit) {
 @Composable
 private fun SectionContent(nav: TvNav, lib: TvLibrary, section: Section, entry: SectionEntry, autoFocus: Boolean) {
     val holder = rememberSaveableStateHolder()
+    // Leaving Search for another section clears it (going to a result and back keeps it).
+    val previous = remember { arrayOf(section) }
+    LaunchedEffect(section) {
+        if (previous[0] == Section.SEARCH && section != Section.SEARCH) holder.removeState(Section.SEARCH.name)
+        previous[0] = section
+    }
     holder.SaveableStateProvider(section.name) {
         when (section) {
             Section.MUSIC -> MusicSection(nav, lib, entry, autoFocus)
@@ -879,6 +886,25 @@ private fun AlbumPage(nav: TvNav, album: TvAlbum) {
     )
 }
 
+/** The Radio Mix the TV made last: its songs, and New Mix (a fresh one from the same start). */
+@Composable
+private fun RadioPage(nav: TvNav) {
+    val app = app()
+    val context = LocalContext.current
+    val radio = TvRadio.current.collectAsState().value ?: return Gone(nav)
+    val tracks = remember(radio) { radio.trackIds.mapNotNull { app.repository.track(it) } }
+    val seed = app.repository.track(radio.seedId)
+    val cover = coverOf(tracks)
+    ListPage(
+        nav, "Radio", cover, radio.title, plural(tracks.size, "song"), tracks,
+        numbers = numbersFor(tracks, own = false), fallback = if (cover == null) pastelFor(radio.title) else null,
+        onPlay = { play(app, nav, tracks, it) }, onShuffle = null,
+        more = listOfNotNull(seed?.let { s ->
+            SideButton("new", "New Radio Mix", "New Mix", LuxIcons.RadioMix) { playRadio(app, context, s, radio.kind) }
+        }),
+    )
+}
+
 @Composable
 private fun PlaylistPage(nav: TvNav, id: String) {
     val app = app()
@@ -1078,7 +1104,8 @@ private fun SearchSection(nav: TvNav, lib: TvLibrary, entry: SectionEntry, autoF
         if (artists.isNotEmpty()) {
             item { SearchHeading("Artists") }
             item {
-                LazyRow(contentPadding = PaddingValues(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                LazyRow(Modifier.bleed(24.dp), contentPadding = PaddingValues(horizontal = 24.dp, vertical = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(20.dp)) {
                     items(artists, key = { "a:" + it.first }) { (name, list) ->
                         TvCard(name, plural(list.size, "album"), list.first().cover, { nav.go(TvPage.Artist(name)) },
                             focus, "a:$name", Modifier.width(140.dp), round = true)
@@ -1089,7 +1116,8 @@ private fun SearchSection(nav: TvNav, lib: TvLibrary, entry: SectionEntry, autoF
         if (albums.isNotEmpty()) {
             item { SearchHeading("Albums") }
             item {
-                LazyRow(contentPadding = PaddingValues(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                LazyRow(Modifier.bleed(24.dp), contentPadding = PaddingValues(horizontal = 24.dp, vertical = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(20.dp)) {
                     items(albums, key = { "b:" + it.key }) { a ->
                         TvCard(a.name, a.artist, a.cover, { nav.go(TvPage.Album(a.key)) }, focus, "b:${a.key}", Modifier.width(140.dp))
                     }

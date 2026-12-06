@@ -153,7 +153,7 @@ fun ThemeSettingsScreen(nav: NavHostController) {
         ) { on -> prefs.update { it.copy(followLyrics = on) } }
         ToggleRow(
             "Hide Ratings",
-            "No stars in Now Playing; the album art moves down into their space.",
+            "No stars in Now Playing. The album art stays where it is.",
             s.hideRatings,
         ) { on -> prefs.update { it.copy(hideRatings = on) } }
         Spacer(Modifier.height(24.dp))

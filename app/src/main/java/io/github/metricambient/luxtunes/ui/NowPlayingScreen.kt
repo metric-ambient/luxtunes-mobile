@@ -152,7 +152,7 @@ fun NowPlayingScreen(nav: NavHostController) {
         ) {
             // Get Info for the song (Back is the phone's own Back).
             IconButton(onClick = { track?.let { Dialogs.show(DialogRequest.Info(listOf(it.id))) } }, enabled = track != null) {
-                Icon(infoIcon(), "Get Info", tint = Lux.text)
+                Icon(infoIcon(), "Get Info", tint = Lux.icon)
             }
             if (track != null) {
                 // A Radio Mix from this song (it carries on playing, first in the mix).
@@ -203,7 +203,7 @@ fun NowPlayingScreen(nav: NavHostController) {
     }
     // The stars, always shown: with the controls, or on the art (shaded) when there is no room beside it.
     val ratingBar: @Composable (Modifier, Boolean) -> Unit = { place, shaded ->
-        // Settings → Appearance → Hide Ratings: none (the art takes their room).
+        // Settings → Appearance → Hide Ratings: none (their room stays empty, so the art does not move).
         if (track != null && !settings.hideRatings) Box(
             place.then(if (shaded) Modifier.background(Lux.shade) else Modifier).padding(vertical = 6.dp),
             contentAlignment = Alignment.Center,
@@ -344,10 +344,8 @@ fun NowPlayingScreen(nav: NavHostController) {
                 }
             }
             Spacer(Modifier.height(12.dp))
-            if (!settings.hideRatings) {
-                ratingBar(Modifier.fillMaxWidth(), false)
-                Spacer(Modifier.height(4.dp))
-            }
+            if (!settings.hideRatings) ratingBar(Modifier.fillMaxWidth(), false) else Spacer(Modifier.height(RATING_HEIGHT))
+            Spacer(Modifier.height(4.dp))
             WifiSyncBar(nav)
             controls()
             seekBar()

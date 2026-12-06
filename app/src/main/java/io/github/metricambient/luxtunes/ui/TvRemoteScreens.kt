@@ -115,6 +115,8 @@ fun TvConnectScreen(nav: NavHostController) {
         mutableStateOf(TextFieldValue(start, TextRange(start.length)))
     }
     var code by remember { mutableStateOf(TextFieldValue("")) }
+    // With a TV already paired, pairing another waits behind a button.
+    var pairingNew by remember { mutableStateOf(false) }
 
     fun connect(tv: KnownTv) {
         working = true
@@ -130,6 +132,7 @@ fun TvConnectScreen(nav: NavHostController) {
             }
             if (result == TvRemote.Connect.NOT_PAIRED) {
                 address = TextFieldValue(tv.address, TextRange(tv.address.length))
+                pairingNew = true
             }
         }
     }
@@ -148,18 +151,35 @@ fun TvConnectScreen(nav: NavHostController) {
         if (known.isNotEmpty()) {
             Heading("Your TVs")
             for (tv in known) {
-                ListRow(
-                    tv.name, tv.address,
-                    onClick = { if (!working) connect(tv) },
-                    leading = { Icon(Icons.Filled.Tv, null, tint = Lux.icon, modifier = Modifier.padding(4.dp)) },
-                    menu = listOf("Forget This TV" to { forgetting = tv }),
-                )
+                var menu by remember(tv.fingerprint) { mutableStateOf(false) }
+                Row(
+                    Modifier.fillMaxWidth().clickable(enabled = !working) { connect(tv) }.padding(start = 16.dp, top = 8.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Filled.Tv, null, tint = Lux.icon, modifier = Modifier.padding(4.dp))
+                    Column(Modifier.weight(1f).padding(start = 16.dp)) {
+                        Text(tv.name, color = Lux.text, fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(tv.address, color = Lux.dim, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    RemoteButton(if (working) "Connecting…" else "Connect", enabled = !working) { connect(tv) }
+                    Box {
+                        IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "More", tint = Lux.icon) }
+                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                            DropdownMenuItem(text = { Text("Forget This TV") }, onClick = { menu = false; forgetting = tv })
+                        }
+                    }
+                }
             }
             HorizontalDivider(color = Lux.panel, modifier = Modifier.padding(top = 8.dp))
         }
-        Heading("Pair with a TV")
         val p = pairing
-        Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (known.isNotEmpty() && !pairingNew && p == null) {
+            OutlinedButton(onClick = { pairingNew = true }, modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp)) {
+                Text("Pair a New TV")
+            }
+            message?.let { Text(it, color = Lux.text, fontSize = 15.sp, modifier = Modifier.padding(horizontal = 20.dp)) }
+        } else Heading("Pair with a TV")
+        if (known.isEmpty() || pairingNew || p != null) Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (p == null) {
                 RemoteBody(
                     "On the TV, open LuxTunes and turn on Settings → Phone Remote. Then enter the address it shows there.",
@@ -288,13 +308,16 @@ private class RemoteLibrary(library: TvRemote.Library?) {
     val artists: List<Pair<String, List<RemoteAlbum>>> = albums.groupBy { it.artist }.toList()
         .sortedBy { f(it.second.first().tracks.first().browseSortArtist) }
     /**
-     * Playlists with at least one song (lists of only movies, TV shows, and the like are left out),
+     * Playlists that are mostly songs (lists of mostly movies, TV shows, and the like are left out),
      * and empty plain ones (just made, waiting for songs).
      */
     val playlists: List<RemotePlaylist> = library?.playlists.orEmpty().map { p ->
         val found = p.ids.withIndex().mapNotNull { (i, id) -> library?.byId?.get(id)?.let { i to it } }
         RemotePlaylist(p.id, p.name, p.smart, found.map { it.second }, found.map { it.first })
-    }.filter { p -> p.tracks.any { it.mediaKind == "music" } || (p.tracks.isEmpty() && !p.smart) }
+    }.filter { p ->
+        val music = p.tracks.count { it.mediaKind == "music" }
+        (music > 0 && music * 2 >= p.tracks.size) || (p.tracks.isEmpty() && !p.smart)
+    }
     private val byKey = albums.associateBy { it.key }
     fun album(key: String) = byKey[key]
 

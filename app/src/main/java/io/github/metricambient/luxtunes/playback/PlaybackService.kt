@@ -263,9 +263,11 @@ class PlaybackService : MediaLibraryService() {
     private fun reshufflePass() {
         val count = exo.mediaItemCount
         if (exo.currentMediaItemIndex != 0 || count < 3) return
-        val byId = repository.state.value.byId
-        val rest = (1 until count).mapNotNull { byId[exo.getMediaItemAt(it).mediaId] }
-        val order = Shuffle.order(rest, repository.state.value.allTracks, keepSkipped = true)
+        // (repository.track and the source's items cover the TV's streamed library too.)
+        val rest = (1 until count).mapNotNull { repository.track(exo.getMediaItemAt(it).mediaId) }
+        if (rest.isEmpty()) return
+        val all = repository.source?.items?.value ?: repository.state.value.allTracks
+        val order = Shuffle.order(rest, all, keepSkipped = true)
         exo.removeMediaItems(1, count)
         exo.addMediaItems(order.mapNotNull { repository.mediaItem(it.id) })
     }

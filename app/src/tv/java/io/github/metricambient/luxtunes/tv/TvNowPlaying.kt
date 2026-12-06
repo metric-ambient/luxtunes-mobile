@@ -252,8 +252,10 @@ fun NowPlayingPage(nav: TvNav, lib: TvLibrary) {
                         }
                     }
                     if (shown && t != null) {
+                        val radio by TvRadio.current.collectAsState()
                         MorePanel(
                             nav, state.queue, state.queueIndex, album, moreAlbums, upNext,
+                            inRadio = state.currentId != null && radio?.trackIds?.contains(state.currentId) == true,
                             onQueue = { area = Area.QUEUE }, onMore = { area = Area.MORE }, queueEnd = { queueEnd = it },
                         )
                     }
@@ -419,7 +421,7 @@ private fun PositionBar(
 @Composable
 private fun MorePanel(
     nav: TvNav, queue: List<String>, at: Int, album: TvAlbum?, moreAlbums: List<TvAlbum>, focus: PageFocus,
-    onQueue: () -> Unit, onMore: () -> Unit, queueEnd: (Int) -> Unit,
+    inRadio: Boolean, onQueue: () -> Unit, onMore: () -> Unit, queueEnd: (Int) -> Unit,
 ) {
     val app = app()
     val scope = rememberCoroutineScope()
@@ -427,6 +429,7 @@ private fun MorePanel(
     val next = (at + 1).coerceAtMost(total - 1).coerceAtLeast(0)
     val list = rememberLazyListState(initialFirstVisibleItemIndex = next)
     val buttons = remember { PageFocus("NowPlaying:buttons", "artist") }
+    val radioButton = remember { PageFocus("NowPlaying:radio", "radio") }
     val firstAlbum = moreAlbums.firstOrNull()?.key
     val albums = remember(firstAlbum) { PageFocus("NowPlaying:albums", firstAlbum) }
     val albumRow = rememberLazyListState()
@@ -452,12 +455,18 @@ private fun MorePanel(
         Column(
             Modifier
                 .onFocusChanged { if (it.hasFocus) onQueue() }
-                .onGloballyPositioned { queueEnd((it.positionInParent().y + it.size.height).toInt()) }
-                .then(keys(up = { false }, down = { album != null && buttons.enter() })),
+                .onGloballyPositioned { queueEnd((it.positionInParent().y + it.size.height).toInt()) },
         ) {
             Text(if (at + 1 < total) "Up Next" else "Played", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(start = 72.dp))
+            // Playing a Radio Mix: Go to Radio Mix under the heading (Down from it goes to the queue).
+            if (inRadio) {
+                TvButton("Go to Radio Mix", { nav.go(TvPage.Radio) },
+                    Modifier.padding(start = 72.dp, top = 10.dp).then(keys(up = { false }, down = { focus.enter() })),
+                    focus = radioButton, key = "radio", small = true)
+            }
             LazyRow(
+                modifier = keys(up = { inRadio && radioButton.enter() }, down = { album != null && buttons.enter() }),
                 state = list,
                 contentPadding = PaddingValues(horizontal = 72.dp, vertical = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),

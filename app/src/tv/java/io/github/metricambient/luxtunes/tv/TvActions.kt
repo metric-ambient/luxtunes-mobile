@@ -22,15 +22,22 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import io.github.metricambient.luxtunes.LuxTunesApp
 import io.github.metricambient.luxtunes.data.GenreCatalogue
+import io.github.metricambient.luxtunes.data.Radio
 import io.github.metricambient.luxtunes.data.RadioMix
 import io.github.metricambient.luxtunes.data.Track
 import io.github.metricambient.luxtunes.ui.app
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private val scope = MainScope()
+
+/** The Radio Mix the TV made last: its title, what it started from, and its songs (for Go to Radio Mix). */
+object TvRadio {
+    val current = MutableStateFlow<Radio?>(null)
+}
 
 /** A Radio Mix from this song (or its album or artist: `kind`), made from the TV's library, played at once. */
 fun startTvRadio(app: LuxTunesApp, nav: TvNav, context: Context, seed: Track, kind: String = "song") =
@@ -40,17 +47,21 @@ fun startTvRadio(app: LuxTunesApp, nav: TvNav, context: Context, seed: Track, ki
 fun playRadio(app: LuxTunesApp, context: Context, seed: Track, kind: String, then: () -> Unit = {}) {
     val items = app.repository.source?.items?.value.orEmpty()
     scope.launch {
-        val tracks = withContext(Dispatchers.Default) {
+        val made = withContext(Dispatchers.Default) {
             runCatching {
                 val input = RadioMix.Input(items, emptyList(), emptyMap(), GenreCatalogue.get(context))
                 val byId = items.associateBy { it.id }
-                RadioMix.start(input, kind, seed).trackIds.mapNotNull { byId[it] }
-            }.getOrDefault(emptyList())
+                val radio = RadioMix.start(input, kind, seed)
+                val tracks = radio.trackIds.mapNotNull { byId[it] }
+                radio.copy(trackIds = tracks.map { it.id }) to tracks
+            }.getOrNull()
         }
-        if (tracks.size < 2) {
+        val tracks = made?.second.orEmpty()
+        if (made == null || tracks.size < 2) {
             Toast.makeText(context, "No related songs found.", Toast.LENGTH_SHORT).show()
             return@launch
         }
+        TvRadio.current.value = made.first
         val playing = app.player.state.value.currentId
         if (playing != null && tracks.any { it.id == playing }) app.player.replaceAround(tracks) else app.player.play(tracks)
         then()

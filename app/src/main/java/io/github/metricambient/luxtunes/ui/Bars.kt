@@ -69,9 +69,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavHostController
 import kotlinx.coroutines.delay
-import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.outlined.Info
-import io.github.metricambient.luxtunes.data.ThemeStyle
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
@@ -409,10 +407,10 @@ fun PageBottomBar(
             else -> null
         }
         when (lead) {
-            "Get Info" -> BarButton(infoIcon(), "Get Info", tint = Lux.text, named = false) {
+            "Get Info" -> BarButton(infoIcon(), "Get Info", named = false) {
                 Dialogs.show(DialogRequest.Info(tracks.orEmpty().map { it.id }))
             }
-            "Search" -> BarButton(Icons.Filled.Search, "Search", tint = Lux.text, named = false) { nav.go(Routes.SEARCH) }
+            "Search" -> BarButton(Icons.Filled.Search, "Search", named = false) { nav.go(Routes.SEARCH) }
             else -> Spacer(Modifier.size(48.dp))
         }
         if (tracks != null) {
@@ -446,6 +444,5 @@ fun PageBottomBar(
     }
 }
 
-/** Get Info's (i): an outline on dark backgrounds (Dark and Material), filled on Light. */
-@Composable
-fun infoIcon(): ImageVector = if (Lux.style == ThemeStyle.LIGHT) Icons.Filled.Info else Icons.Outlined.Info
+/** Get Info's (i), an outline in every theme. */
+fun infoIcon(): ImageVector = Icons.Outlined.Info
