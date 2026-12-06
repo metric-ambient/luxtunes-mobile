@@ -265,11 +265,14 @@ private val HELP: List<Pair<String, String>> = listOf(
         "On the Radio Mix screen: ♥ likes a song on Radio Mixes like this one; ⊘ (not interested) " +
         "skips it, takes it off, and keeps it off ones like it. Remove from Radio Mix counts the same " +
         "as ⊘. Tap the lit one again to undo. Refresh makes a new mix from the same start; Discover " +
-        "(lit while on) prioritizes related songs you rarely or never play. More (⋮) has Save as " +
-        "Playlist (it opens the new playlist so you can rename it) and Likes & Dislikes (also in " +
-        "Settings).\n\n" +
-        "Radio Mix is worked out on this phone. Nothing about it is sent anywhere or synced to " +
-        "LuxTunes: each device has its own mix and its own likes.",
+        "(lit while on) prioritizes related songs you rarely or never play. More (⋮) has Likes & " +
+        "Dislikes (also in Settings).\n\n" +
+        "Save Mix keeps the mix under Playlists → Radio Mixes. It keeps what the mix is made from " +
+        "(the song, album, or artist, and Discover), not a fixed list: opening it starts the mix " +
+        "again, and it keeps adding songs as it plays. A saved mix is named after what it started " +
+        "from, with \u201cRadio\u201d after it; Rename and Delete are in its ⋮ menu.\n\n" +
+        "Radio Mix is worked out on this phone. Nothing about it is sent anywhere, and saved mixes " +
+        "and likes stay on this phone.",
     "Queue (Up Next)" to
         "In any ⋮ menu, Add to Queue plays songs right after the current one (and after anything " +
         "you queued before). Add to End of Queue puts them at the very end.\n\n" +
@@ -293,10 +296,13 @@ private val HELP: List<Pair<String, String>> = listOf(
         "their own (Search and Radio Mix still find them). Settings → Tabs & Browsing → Group Compilations " +
         "turns this off: then compilation songs are listed under each of their artists.",
     "Playlists and smart playlists" to
-        "On the Playlists tab, tap Create Playlist. Or add songs from any ⋮ menu: Add to Playlist.\n\n" +
+        "The Playlists tab starts with Up Next and the Radio Mix playing, side by side. Below them " +
+        "are groups, each under a small heading: Radio Mixes (saved mixes), Smart Playlists, " +
+        "Playlists, and Folders. Tap a heading to fold its group away, and again to show it.\n\n" +
+        "Under Playlists, tap Create Playlist. Or add songs from any ⋮ menu: Add to Playlist.\n\n" +
         "Create Smart Playlist makes a playlist that fills itself from rules, like \"Rating is " +
         "5 stars\" or \"Genre contains Rock\". Smart playlists work as in LuxTunes.\n\n" +
-        "Folders from LuxTunes show at the top of the Playlists tab. Tap one to see what's in it. " +
+        "Folders from LuxTunes show under Folders. Tap one to see what's in it. " +
         "New Folder makes one; a playlist or folder made inside a folder goes in it. A playlist's " +
         "or folder's ⋮ menu has Move to Folder…, and a folder's has Rename… and Delete Folder. " +
         "Deleting a folder keeps its playlists: they move up one level.\n\n" +

@@ -129,9 +129,10 @@ data class AppSettings(
     val sleepMinutes: Int = 30,                  // the sleep timer's last choice
     val launchNowPlaying: Boolean = true,        // starting a song opens Now Playing
     val smartAtEnd: Boolean = false,             // Playlists tab: smart playlists after the others
+    val foldedGroups: Set<String> = emptySet(),  // Playlists tab: groups folded away (radio, smart, plain, folders)
     val keepOriginals: Boolean = false,          // Add Folder: copy the songs instead of moving them
     val followLyrics: Boolean = true,            // timed lyrics: light up the line being sung
-    val hideRatings: Boolean = false,            // Now Playing: no stars (the art takes their room)
+    val hideRatings: Boolean = false,            // Now Playing: no stars (their room stays empty)
     val groupCompilations: Boolean = true,       // Artists: compilation songs under the compilation
     val excludeFeatured: Boolean = false,        // artist pages: no "Featured On" section
     val artistPlay: ArtistPlay = ArtistPlay.FROM_TOP,
@@ -209,6 +210,7 @@ class Prefs(context: Context) {
                 .let { if (it in io.github.metricambient.luxtunes.playback.SleepTimer.CHOICES) it else d.sleepMinutes },
             launchNowPlaying = sp.getBoolean("launchNowPlaying", d.launchNowPlaying),
             smartAtEnd = sp.getBoolean("smartAtEnd", d.smartAtEnd),
+            foldedGroups = sp.getString("foldedGroups", null)?.split(',')?.filter { it.isNotBlank() }?.toSet() ?: d.foldedGroups,
             keepOriginals = sp.getBoolean("keepOriginals", d.keepOriginals),
             followLyrics = sp.getBoolean("followLyrics", d.followLyrics),
             hideRatings = sp.getBoolean("hideRatings", d.hideRatings),
@@ -292,6 +294,7 @@ class Prefs(context: Context) {
             .putInt("sleepMinutes", s.sleepMinutes)
             .putBoolean("launchNowPlaying", s.launchNowPlaying)
             .putBoolean("smartAtEnd", s.smartAtEnd)
+            .putString("foldedGroups", s.foldedGroups.joinToString(","))
             .putBoolean("keepOriginals", s.keepOriginals)
             .putBoolean("followLyrics", s.followLyrics)
             .putBoolean("hideRatings", s.hideRatings)

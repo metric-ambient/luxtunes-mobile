@@ -10,6 +10,7 @@ import io.github.metricambient.luxtunes.data.Podcasts
 import io.github.metricambient.luxtunes.data.Prefs
 import io.github.metricambient.luxtunes.data.RadioStore
 import io.github.metricambient.luxtunes.data.Repository
+import io.github.metricambient.luxtunes.data.SavedMixes
 import io.github.metricambient.luxtunes.data.UsbState
 import io.github.metricambient.luxtunes.data.WifiSync
 import io.github.metricambient.luxtunes.playback.DeviceWatch
@@ -33,6 +34,8 @@ class LuxTunesApp : Application(), ImageLoaderFactory {
         private set
     lateinit var radio: RadioStore
         private set
+    lateinit var mixes: SavedMixes
+        private set
 
     override fun onCreate() {
         super.onCreate()
@@ -43,6 +46,7 @@ class LuxTunesApp : Application(), ImageLoaderFactory {
         Podcasts.attach(this, repository)   // reads the subscriptions; goes online only on a tap
         player = PlayerConnection(this)
         radio = RadioStore(this, repository)
+        mixes = SavedMixes(this)
         prefs.current.let { Lux.use(LuxPalette(it.themeStyle, it.colors, it.autoAccent)) }
         UsbState.watch(this) { repository.transferMode = it }
         // Settings → Playback: play on connect, and High Priority Mode.

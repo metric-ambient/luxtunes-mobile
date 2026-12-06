@@ -74,6 +74,19 @@ class RadioStore(private val context: Context, private val repository: Repositor
         save(radio)
     }
 
+    /** A saved mix started again: its start and Discover, with its name. Its songs, in order. */
+    suspend fun start(mix: SavedMix, seed: Track): List<Track> = work {
+        val radio = RadioMix.start(input(), mix.kind, seed, discover = mix.discover)
+        save(radio.copy(title = mix.shownName, savedId = mix.id))
+    }
+
+    /** The current radio was saved as (or renamed to) this mix: it carries its name from now on. */
+    fun nameAs(mix: SavedMix) {
+        val old = _radio.value ?: return
+        if (old.kind != mix.kind || old.seedId != mix.seedId) return
+        scope.launch { lock.withLock { _radio.value?.let { save(it.copy(title = mix.shownName, savedId = mix.id)) } } }
+    }
+
     /**
      * A new mix from the same start (Refresh, or Discover turned on or off). `keep`: the
      * song playing, which stays on (first) so it carries on.
@@ -82,7 +95,7 @@ class RadioStore(private val context: Context, private val repository: Repositor
         val old = _radio.value ?: return@work emptyList()
         val input = input()
         val seed = input.byId[old.seedId] ?: return@work emptyList()
-        var radio = RadioMix.start(input, old.kind, seed, discover ?: old.discover)
+        var radio = RadioMix.start(input, old.kind, seed, discover ?: old.discover).copy(title = old.title, savedId = old.savedId)
         if (keep != null && keep in input.byId) radio = radio.copy(trackIds = listOf(keep) + radio.trackIds.filter { it != keep })
         save(radio)
     }
@@ -147,6 +160,7 @@ class RadioStore(private val context: Context, private val repository: Repositor
             .put("genres", JSONArray(catalogue?.ids(r.genres).orEmpty()))
             .put("tracks", JSONArray(r.trackIds))
             .put("discover", r.discover)
+            .put("saved", r.savedId ?: JSONObject.NULL)
         write(currentFile, json.toString())
     }
 
@@ -161,6 +175,7 @@ class RadioStore(private val context: Context, private val repository: Repositor
             genres = cat?.indexes(strings(o.optJSONArray("genres"))).orEmpty(),
             trackIds = strings(o.optJSONArray("tracks")),
             discover = o.optBoolean("discover"),
+            savedId = if (o.isNull("saved")) null else o.optString("saved").ifEmpty { null },
         )
     }.getOrNull()
 

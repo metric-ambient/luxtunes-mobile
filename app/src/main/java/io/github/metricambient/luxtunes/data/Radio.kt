@@ -20,6 +20,7 @@ data class Radio(
     val genres: List<Int>,
     val trackIds: List<String>,
     val discover: Boolean = false,
+    val savedId: String? = null,        // started from a saved mix (SavedMixes)
 ) {
     companion object {
         val KINDS = listOf("song", "album", "artist")

@@ -60,7 +60,9 @@ them. The phone's own library does not change.
 - Radio Mix: start one from a song, album, or artist (the Radio Mix button or a ⋮ menu) for an endless mix of related songs
   from your library, picked by genre closeness (from a built-in genre list), artist, your
   playlists, plays, ratings, and year. Like (♥) or turn down (⊘) songs, Refresh, Discover
-  (songs you rarely play), and Save as Playlist. Worked out on the phone; nothing is sent or synced.
+  (songs you rarely play), and Save Mix: a saved mix keeps what it is made from, not its songs,
+  and starts again (and keeps growing) when opened from Playlists → Radio Mixes. Worked out on
+  the phone; nothing is sent or synced.
 - Songs with several genres ("Metalcore, Post-hardcore") are listed under each genre, and
   songs by several artists (LuxTunes 0.9.2's Artists, "Lümen; Grayfield") under each artist.
   Get Info edits Genre, Artists, and Featured Artist as pills.

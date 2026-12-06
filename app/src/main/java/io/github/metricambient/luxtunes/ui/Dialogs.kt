@@ -52,6 +52,8 @@ sealed interface DialogRequest {
     data class RenamePlaylist(val id: String, val name: String) : DialogRequest
     data class RenameLibrary(val name: String) : DialogRequest
     data class DeletePlaylist(val id: String, val name: String) : DialogRequest
+    data class RenameMix(val id: String, val name: String) : DialogRequest     // name without " Radio"
+    data class DeleteMix(val id: String, val shownName: String) : DialogRequest
     data class Info(val ids: List<String>) : DialogRequest
     data class EditTags(val ids: List<String>) : DialogRequest
     data class Delete(val ids: List<String>) : DialogRequest
@@ -90,6 +92,17 @@ fun DialogHost() {
             app.repository.renameLibrary(name)
         }
         is DialogRequest.DeletePlaylist -> DeletePlaylistDialog(r)
+        is DialogRequest.RenameMix -> NameDialog("Rename Radio Mix", r.name, "Rename") { name ->
+            app.mixes.rename(r.id, name)
+            app.mixes.byId(r.id)?.let { app.radio.nameAs(it) }
+        }
+        is DialogRequest.DeleteMix -> AlertDialog(
+            onDismissRequest = { Dialogs.close() },
+            title = { Text("Delete “${r.shownName}”?") },
+            text = { Text("The saved mix is deleted. Its songs stay, and a mix playing now carries on.") },
+            confirmButton = { TextButton(onClick = { app.mixes.delete(r.id); Dialogs.close() }) { Text("Delete") } },
+            dismissButton = { TextButton(onClick = { Dialogs.close() }) { Text("Cancel") } },
+        )
         is DialogRequest.NewFolder -> NameDialog("New Folder", "", "Create") { name ->
             app.repository.createFolder(name, r.parent)
         }

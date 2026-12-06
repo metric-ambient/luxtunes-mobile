@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -54,6 +55,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Add
@@ -93,6 +96,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
+import io.github.metricambient.luxtunes.data.SavedMix
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -596,57 +600,106 @@ private fun SongsTab(
 @Composable
 private fun PlaylistsTab(nav: NavHostController, library: LibraryState, settings: AppSettings, query: String) {
     val app = app()
-    val playerState by app.player.state.collectAsState()
-    val icons = settings.playlistIcons
+    val mixes by app.mixes.mixes.collectAsState()
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = LocalMiniSpace.current)) {
-        item {
-            ListRow(
-                title = "Play Queue - Up Next",
-                subtitle = plural(playerState.queue.size, "song"),
-                onClick = { nav.go(Routes.QUEUE) },
-                leading = optional(icons) { PlaylistIcon(Icons.AutoMirrored.Filled.PlaylistPlay, Lux.text) },
-            )
+        if (query.isBlank()) item(key = "now") { NowCards(nav, library) }
+        playlistItems(nav, library, settings, query, folder = null, mixes = mixes) { group -> toggleGroup(app, group) }
+    }
+}
+
+/** Fold a group of the Playlists tab away, or open it again (kept in Settings). */
+private fun toggleGroup(app: io.github.metricambient.luxtunes.LuxTunesApp, group: String) {
+    app.prefs.update { s -> s.copy(foldedGroups = if (group in s.foldedGroups) s.foldedGroups - group else s.foldedGroups + group) }
+}
+
+/** The top of the Playlists tab: what is playing rather than what is kept, Up Next and the Radio Mix, side by side. */
+@Composable
+private fun NowCards(nav: NavHostController, library: LibraryState) {
+    val app = app()
+    val playerState by app.player.state.collectAsState()
+    val radio by app.radio.radio.collectAsState()
+    val radioSongs = radio?.trackIds.orEmpty().count { it in library.byId }
+    Row(
+        Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        NowCard(Icons.AutoMirrored.Filled.PlaylistPlay, "Up Next", plural(playerState.queue.size, "song"), "Play Queue - Up Next") {
+            nav.go(Routes.QUEUE)
         }
-        item {
-            val radio by app.radio.radio.collectAsState()
-            val songs = radio?.trackIds.orEmpty().count { it in library.byId }
-            ListRow(
-                title = "Radio Mix",
-                subtitle = radio?.let { "${it.title} · ${plural(songs, "song")}" } ?: "Start one from a song's menu",
-                onClick = { nav.go(Routes.RADIO) },
-                leading = optional(icons) { PlaylistIcon(LuxIcons.RadioMix, Lux.text) },
-            )
+        NowCard(
+            LuxIcons.RadioMix, radio?.title ?: "Radio Mix",
+            if (radio != null) plural(radioSongs, "song") else "Start one from a song's menu", "Radio Mix",
+        ) { nav.go(Routes.RADIO) }
+    }
+}
+
+@Composable
+private fun RowScope.NowCard(icon: ImageVector, title: String, line: String, label: String, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .weight(1f)
+            .clip(RoundedCornerShape(12.dp))
+            .background(Lux.raised)
+            .clickable(onClickLabel = label, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, null, tint = Lux.accent, modifier = Modifier.size(28.dp))
+        Column(Modifier.padding(start = 10.dp)) {
+            Text(title, color = Lux.text, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(line, color = Lux.dim, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        playlistItems(nav, library, settings, query, folder = null)
+    }
+}
+
+/** A group's small heading: its name and how many, with an arrow; a tap folds it away or opens it. */
+@Composable
+private fun GroupHeading(title: String, count: Int, folded: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(onClickLabel = if (folded) "Show $title" else "Hide $title", onClick = onClick)
+            .padding(start = 16.dp, end = 12.dp, top = 14.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(title.uppercase(), color = Lux.dim, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+        Text(" · $count", color = Lux.dim, fontSize = 12.sp)
+        Spacer(Modifier.weight(1f))
+        Icon(if (folded) Icons.Filled.ExpandMore else Icons.Filled.ExpandLess, null, tint = Lux.icon, modifier = Modifier.size(20.dp))
     }
 }
 
 /**
- * A level of the playlists: the top (the Playlists tab) or inside a folder. Folders first
- * (with New Folder, when LuxTunes sends folders), then smart playlists and the others, or the
- * other way round (Settings → Tabs & Browsing), each group under its own Create button.
- * Something made here goes in this folder. While searching, every match shows, in any folder.
+ * A level of the playlists: the top (the Playlists tab) or inside a folder, in groups under small
+ * headings: Radio Mixes (saved mixes, at the top level only), Smart Playlists, and Playlists (the
+ * other way round with Settings → Tabs & Browsing → Smart Playlists at end of list), then Folders
+ * (when LuxTunes sends folders). Each group folds away with a tap on its heading, and has its
+ * Create row first. Something made here goes in this folder. While searching, every match shows,
+ * in any folder, with nothing folded.
  */
 internal fun LazyListScope.playlistItems(
     nav: NavHostController, library: LibraryState, settings: AppSettings, query: String, folder: String?,
+    mixes: List<SavedMix> = emptyList(), toggle: (String) -> Unit,
 ) {
     val searching = query.isNotBlank()
     val icons = settings.playlistIcons
     val lists = library.playlists.filter { matches(query, it.name) && (searching || it.folderId == folder) }
-    if (library.playlistFolders) {
-        if (!searching) item(key = "new-folder") {
-            ListRow(
-                title = "New Folder",
-                subtitle = null,
-                onClick = { Dialogs.show(DialogRequest.NewFolder(folder)) },
-                leading = optional(icons) { PlaylistIcon(Icons.Filled.CreateNewFolder, Lux.accent) },
-            )
+    fun open(group: String) = searching || group !in settings.foldedGroups
+
+    if (folder == null || searching) {
+        val shown = mixes.filter { matches(query, it.shownName) }
+        if (shown.isNotEmpty()) {
+            item(key = "head-radio") { GroupHeading("Radio Mixes", shown.size, !open("radio")) { toggle("radio") } }
+            if (open("radio")) items(shown, key = { "mix:" + it.id }) { m -> SavedMixRow(m, nav, library, settings) }
         }
-        val folders = library.folders.filter { matches(query, it.name) && (searching || it.parentId == folder) }
-        items(folders, key = { "folder:" + it.id }) { f -> FolderRow(f, nav, library, settings) }
     }
     val groups = if (settings.smartAtEnd) listOf(false, true) else listOf(true, false)
     for (smart in groups) {
+        val key = if (smart) "smart" else "plain"
+        val inGroup = lists.filter { it.isSmart == smart }
+        if (searching && inGroup.isEmpty()) continue
+        item(key = "head-$key") { GroupHeading(if (smart) "Smart Playlists" else "Playlists", inGroup.size, !open(key)) { toggle(key) } }
+        if (!open(key)) continue
         if (!searching) item(key = if (smart) "create-smart" else "create") {
             if (smart) {
                 ListRow(
@@ -664,8 +717,44 @@ internal fun LazyListScope.playlistItems(
                 )
             }
         }
-        items(lists.filter { it.isSmart == smart }, key = { it.id }) { p -> PlaylistRow(p, nav, library, settings) }
+        items(inGroup, key = { it.id }) { p -> PlaylistRow(p, nav, library, settings) }
     }
+    if (library.playlistFolders) {
+        val folders = library.folders.filter { matches(query, it.name) && (searching || it.parentId == folder) }
+        if (!(searching && folders.isEmpty())) {
+            item(key = "head-folders") { GroupHeading("Folders", folders.size, !open("folders")) { toggle("folders") } }
+            if (open("folders")) {
+                if (!searching) item(key = "new-folder") {
+                    ListRow(
+                        title = "New Folder",
+                        subtitle = null,
+                        onClick = { Dialogs.show(DialogRequest.NewFolder(folder)) },
+                        leading = optional(icons) { PlaylistIcon(Icons.Filled.CreateNewFolder, Lux.accent) },
+                    )
+                }
+                items(folders, key = { "folder:" + it.id }) { f -> FolderRow(f, nav, library, settings) }
+            }
+        }
+    }
+}
+
+/** A saved Radio Mix: a tap starts it again; ⋮ has Rename… and Delete. Greyed when its song is not on the phone. */
+@Composable
+private fun SavedMixRow(m: SavedMix, nav: NavHostController, library: LibraryState, settings: AppSettings) {
+    val app = app()
+    val here = m.seedId in library.byId
+    val from = when (m.kind) { "album" -> "From an album"; "artist" -> "From an artist"; else -> "From a song" }
+    ListRow(
+        title = m.shownName,
+        subtitle = if (here) "Radio Mix · $from" + (if (m.discover) " · Discover" else "") else "Its song is not on this phone",
+        onClick = { playSavedMix(app, nav, m) },
+        leading = optional(settings.playlistIcons) { PlaylistIcon(LuxIcons.RadioMix, if (here) Lux.text else Lux.dim) },
+        dimTitle = !here,
+        menu = listOf(
+            "Rename…" to { Dialogs.show(DialogRequest.RenameMix(m.id, m.name)) },
+            "Delete" to { Dialogs.show(DialogRequest.DeleteMix(m.id, m.shownName)) },
+        ),
+    )
 }
 
 /** A playlist folder: tap to open it. */
@@ -739,7 +828,7 @@ fun PlaylistFolderScreen(nav: NavHostController, id: String) {
                     }
                 }
             }
-            playlistItems(nav, library, settings, "", folder = f.id)
+            playlistItems(nav, library, settings, "", folder = f.id) { group -> toggleGroup(app, group) }
         }
         PageBottomBar(nav, folderMenu(f, library), f.name)
     }

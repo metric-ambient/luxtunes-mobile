@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Block
+import androidx.compose.material.icons.filled.BookmarkAdd
+import androidx.compose.material.icons.filled.BookmarkAdded
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
@@ -28,10 +30,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavHostController
 import io.github.metricambient.luxtunes.LuxTunesApp
+import io.github.metricambient.luxtunes.data.SavedMix
 import io.github.metricambient.luxtunes.data.Track
 import kotlinx.coroutines.MainScope
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.launch
 
 // Radio Mixes are worked out away from the screen; this outlives the screen that started one.
@@ -62,6 +63,20 @@ fun startRadio(app: LuxTunesApp, nav: NavHostController, kind: String, seed: Tra
     }
 }
 
+/** A saved Radio Mix opened: the mix starts again from what it was made from, and plays. */
+fun playSavedMix(app: LuxTunesApp, nav: NavHostController, mix: SavedMix) {
+    val seed = app.repository.track(mix.seedId)
+    if (seed == null) { Notice.show("Its song is not on this phone"); return }
+    if (app.radio.busy.value) return
+    Notice.show("Starting ${mix.shownName}…")
+    radioScope.launch {
+        val tracks = app.radio.start(mix, seed)
+        if (tracks.isEmpty()) { Notice.show("No related songs found"); return@launch }
+        app.player.play(tracks)
+        nav.go(Routes.RADIO)
+    }
+}
+
 /**
  * Radio Mix: an endless mix of related songs, from your library, worked out on the phone.
  * Each song has ♥ (like it on mixes like this one) and ⊘ (not interested: off this mix and
@@ -77,6 +92,7 @@ fun RadioScreen(nav: NavHostController) {
     val opinions by app.radio.opinions.collectAsState()
     val busy by app.radio.busy.collectAsState()
     val tracks = app.radio.tracks(radio, library)
+    val mixes by app.mixes.mixes.collectAsState()
     val playing = playerState.currentId != null && playerState.currentId in radio?.trackIds.orEmpty()
 
     /** A new mix (Refresh, or Discover on or off). The song playing carries on. */
@@ -84,6 +100,8 @@ fun RadioScreen(nav: NavHostController) {
         if (busy) return
         radioScope.launch {
             val keep = if (playing) playerState.currentId else null
+            // A saved mix keeps the Discover it was last played with.
+            if (discover != null) radio?.let { app.mixes.sameAs(it) }?.let { app.mixes.setDiscover(it.id, discover) }
             val fresh = app.radio.refresh(discover, keep)
             if (playing && fresh.isNotEmpty()) app.player.replaceAround(fresh)
         }
@@ -101,18 +119,19 @@ fun RadioScreen(nav: NavHostController) {
 
     val r = radio
     val discoverOn = r?.discover == true
-    val menu: Menu = if (r == null) emptyList() else listOf(
-        "Save as Playlist" to {
-            // Straight to the new playlist, with its name ready to change ("<…> Radio" if left).
-            app.repository.createPlaylist(r.title, tracks.map { it.id }) { id ->
-                radioScope.launch {
-                    withTimeoutOrNull(5_000) { app.repository.state.first { s -> s.playlists.any { it.id == id } } }
-                        ?: return@launch
-                    nav.go(Routes.playlist(id))
-                    Dialogs.show(DialogRequest.RenamePlaylist(id, r.title))
-                }
-            }
-        },
+    // Saved: this mix's start (kind and song) is among the saved mixes.
+    val saved = r?.let { radio -> mixes.firstOrNull { it.id == radio.savedId } ?: mixes.firstOrNull { it.kind == radio.kind && it.seedId == radio.seedId } }
+    /** Save Mix: keeps what makes this mix (not its songs), under Playlists → Radio Mixes. */
+    fun saveMix() {
+        val current = r ?: return
+        if (saved != null) { Notice.show("${saved.shownName} is already saved"); return }
+        val mix = app.mixes.save(current)
+        app.radio.nameAs(mix)
+        Notice.show("Saved ${mix.shownName} in Playlists")
+    }
+    val menu: Menu = if (r == null) emptyList() else listOfNotNull(
+        ("Save Mix" to { saveMix() }).takeIf { saved == null },
+        saved?.let { m -> "Rename Mix…" to { Dialogs.show(DialogRequest.RenameMix(m.id, m.name)) } },
         "Refresh" to { remix() },
         (if (discoverOn) "Turn Discover Off" else "Turn Discover On") to { remix(!discoverOn) },
         "Likes & Dislikes" to { nav.go(Routes.RADIO_LIKES) },
@@ -143,6 +162,12 @@ fun RadioScreen(nav: NavHostController) {
     val fromPlaying: (() -> Unit)? = playingTrack?.let { t -> { startRadio(app, nav, "song", t) } }
     Page(nav, menu, r.title, tracks, radio = fromPlaying) {
         pageTop(seed ?: tracks.first(), r.title, info, maxArt = 140.dp) {
+            ToggleChip(
+                if (saved != null) Icons.Filled.BookmarkAdded else Icons.Filled.BookmarkAdd,
+                if (saved != null) "Saved" else "Save Mix",
+                if (saved != null) "Saved under Playlists → Radio Mixes" else "Save Mix: keep this mix under Playlists → Radio Mixes",
+                lit = saved != null,
+            ) { saveMix() }
             ToggleChip(Icons.Filled.Refresh, "Refresh", "A new mix from the same start") { remix() }
             // Lit (accent) while on.
             ToggleChip(
