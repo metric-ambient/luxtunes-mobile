@@ -99,16 +99,16 @@ object Podcasts {
     /** How many episodes each podcast (by feed address) got on the phone since it was last opened. */
     val fresh: StateFlow<Map<String, Int>> = _fresh.asStateFlow()
 
-    private fun freshPrefs() = appContext.getSharedPreferences("podcasts", Context.MODE_PRIVATE)
+    private fun freshPrefs() = appContext?.getSharedPreferences("podcasts", Context.MODE_PRIVATE)
 
     private fun saveFresh() {
         val json = org.json.JSONObject()
         for ((url, n) in _fresh.value) json.put(url, n)
-        freshPrefs().edit().putString("new_episodes", json.toString()).apply()
+        freshPrefs()?.edit()?.putString("new_episodes", json.toString())?.apply()
     }
 
     private fun loadFresh(): Map<String, Int> = runCatching {
-        val json = org.json.JSONObject(freshPrefs().getString("new_episodes", null) ?: return emptyMap())
+        val json = org.json.JSONObject(freshPrefs()?.getString("new_episodes", null) ?: return emptyMap())
         json.keys().asSequence().associateWith { json.optInt(it) }.filterValues { it > 0 }
     }.getOrDefault(emptyMap())
 
