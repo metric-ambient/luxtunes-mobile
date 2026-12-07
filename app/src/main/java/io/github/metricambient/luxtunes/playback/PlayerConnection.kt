@@ -190,8 +190,18 @@ class PlayerConnection(private val context: Context) {
      */
     fun playShuffled(order: List<Track>, original: List<Track>) = start(order, 0, original)
 
+    /** The list the player was last started with (before any shuffling), by ID. */
+    @Volatile private var startedFrom: List<String> = emptyList()
+
+    /**
+     * Whether the song playing is `id`, playing from the list `ids` (the same songs in the same
+     * order it was started with): a tap on it there shows it, rather than starting it again.
+     */
+    fun isPlayingFrom(ids: List<String>, id: String): Boolean = _state.value.currentId == id && startedFrom == ids
+
     private fun start(tracks: List<Track>, start: Int, original: List<Track>?, ready: () -> Unit = {}) {
         if (tracks.isEmpty()) { finishLoading(); return }
+        startedFrom = (original ?: tracks).map { it.id }
         if (tracks.size >= BIG_LIST && _busy.value == null) _busy.value = "Loading ${"%,d".format(tracks.size)} songs…"
         val items = tracks.map { repository.requestItem(it) }
         setShuffle(original != null, original?.map { it.id }.orEmpty())
@@ -319,6 +329,7 @@ class PlayerConnection(private val context: Context) {
         val currentId = c.currentMediaItem?.mediaId
         if (currentId == null || order.none { it.id == currentId }) { start(order, 0, null); return@withController }
         setShuffle(false, emptyList())
+        startedFrom = order.map { it.id }
         rearrange(c, order.map { it.id }, currentId, c.currentMediaItemIndex)
     }
 

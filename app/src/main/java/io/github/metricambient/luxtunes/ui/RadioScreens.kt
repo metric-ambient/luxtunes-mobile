@@ -110,6 +110,8 @@ fun RadioScreen(nav: NavHostController) {
         }
     }
     fun play(index: Int) {
+        // The song playing from this mix: just Now Playing (the mix grows, so it is not the list it started with).
+        if (playing && tracks.getOrNull(index)?.id == playerState.currentId) { nav.go(Routes.NOW); return }
         app.player.play(tracks, index)
         showPlayer(nav, listOfNotNull(tracks.getOrNull(index)))
     }

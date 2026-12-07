@@ -281,11 +281,6 @@ private fun Gone(nav: TvNav) {
 
 // ---- Playing ------------------------------------------------------------------------------
 
-/** The list the TV last started playing from (its songs, in order). */
-private object PlayingFrom {
-    var ids: List<String> = emptyList()
-}
-
 /**
  * Play `list` from `start`, and show Now Playing (or the video). A song that is already
  * playing from this same list just shows Now Playing, without starting again; from any other
@@ -295,20 +290,16 @@ fun play(app: LuxTunesApp, nav: TvNav, list: List<Track>, start: Int = 0) {
     if (list.isEmpty()) return
     val at = start.coerceIn(0, list.lastIndex)
     val t = list[at]
-    val ids = list.map { it.id }
-    val state = app.player.state.value
-    if (!t.isVideo && state.currentId == t.id && PlayingFrom.ids == ids && state.queue.toHashSet().containsAll(ids)) {
+    if (!t.isVideo && app.player.isPlayingFrom(list.map { it.id }, t.id)) {
         nav.go(TvPage.NowPlaying)
         return
     }
-    PlayingFrom.ids = ids
     app.player.play(list, at)
     nav.go(if (t.isVideo) TvPage.Video else TvPage.NowPlaying)
 }
 
 fun shuffle(app: LuxTunesApp, nav: TvNav, list: List<Track>) {
     if (list.isEmpty()) return
-    PlayingFrom.ids = list.map { it.id }
     app.player.shuffle(list)
     nav.go(TvPage.NowPlaying)
 }

@@ -15,10 +15,16 @@ typealias Menu = List<Pair<String, () -> Unit>>
 
 /**
  * A tap on a song in `list`: what plays follows Settings → Tabs & Browsing → Default Song
- * Action, and Now Playing always opens.
+ * Action, and Now Playing always opens. The song already playing from this list (or on its
+ * own, with Play Song Only) just opens Now Playing, without starting again.
  */
 fun tapSong(app: LuxTunesApp, nav: NavHostController, list: List<Track>, index: Int) {
     val t = list.getOrNull(index) ?: return
+    val ids = list.map { it.id }
+    if (app.player.isPlayingFrom(ids, t.id) || app.player.isPlayingFrom(listOf(t.id), t.id)) {
+        nav.go(if (t.isVideo) Routes.VIDEO else Routes.NOW)
+        return
+    }
     when (app.prefs.current.songAction) {
         SongAction.PLAY -> app.player.play(list, index)
         SongAction.PLAY_ONE -> app.player.play(listOf(t))
