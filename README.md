@@ -12,12 +12,9 @@ There are two apps, built from this one project:
   with a computer, it shows an example library. The phone app has none of the streaming
   code, and every build checks that.
 
-The phone can also be a remote for the TV app: Settings → **Connect to TV** browses the
-TV's library, chooses what plays, and adds to its queue. While connected, the phone's own
-screens step aside and no music comes to the phone. The only library changes are to playlists,
-made in LuxTunes on the computer through the TV: any phone can make playlists and add songs to
-them, and a phone the TV remembers can also rename and delete playlists and remove songs from
-them. The phone's own library does not change.
+The phone can also be a remote for the TV app (Settings → **Connect to TV**): it browses the
+TV's library, chooses what plays, and adds to the TV's queue and playlists. No music plays on
+the phone, and its own library does not change.
 
 > **Disclaimer**
 >
@@ -25,8 +22,8 @@ them. The phone's own library does not change.
 > For the purpose of copyright, **metric-ambient is the author** of this software.
 >
 > The code has not been reviewed line by line by a person. It reads and writes your music
-> files and their tags, organizes folders, writes to iPods and phones, and talks to the
-> internet when you allow it. Bugs could lose or damage data: **keep backups of your music
+> files and the LuxTunes folder, moves or copies songs you add, deletes songs you delete, and
+> talks to the internet when you allow it. Bugs could lose or damage data: **keep backups of your music
 > and your devices** before using it.
 >
 > LuxTunes is provided **"as is", without warranty of any kind**, express or implied,
@@ -34,6 +31,8 @@ them. The phone's own library does not change.
 > liable for any damage or data loss. See the [GPL-3.0 license](LICENSE), sections 15 and 16.
 
 ## What it does
+
+### On the phone
 
 - Plays what LuxTunes put in the `LuxTunes` folder on the phone (internal storage or SD
   card), with LuxTunes' own song details, ratings, play counts, lyrics, and playlists.
@@ -49,6 +48,8 @@ them. The phone's own library does not change.
   is pressing Next between 2 and 20 seconds into a song, as in LuxTunes.
 - Shuffle works as in LuxTunes: albums heard lately come up early less often, songs heard
   in the last two days wait until last, and albums and artists are kept well apart. Also shuffle by albums or by artists.
+- The Playlists tab has Up Next and the Radio Mix at the top, then Radio Mixes, Smart
+  Playlists, Playlists, and Folders, each under a heading that folds away.
 - Playlists and smart playlists made or changed on the phone go back to LuxTunes at the
   next sync (LuxTunes 0.6.0 or newer). Smart playlists use LuxTunes' own rules and stay
   up to date on the phone.
@@ -103,6 +104,21 @@ them. The phone's own library does not change.
 
 Needs Android 8 or newer.
 
+### On the TV
+
+- A layout made for the remote: a side bar (Now Playing, Search, Music, Movies, TV Shows,
+  Podcasts, Audiobooks, and Settings) and grids of covers. Music shows Playlists, Artists, and
+  Albums, with Shuffle All.
+- Albums, playlists, and Radio Mixes list their songs, with each song's artist where the list
+  has several, and a ⋮ button per song (Radio Mix, Add to Queue, Add to End of Queue).
+- Now Playing shows the art, timed lyrics, and, below the controls, what plays next, more by
+  the artist, and Go to Radio Mix while a mix plays.
+- Movies and TV episodes start where you stopped, with Resume or Start Over.
+- Plays, skips, and where you stopped go back to LuxTunes on the computer.
+- Search groups its results into artists, albums, songs, and everything else.
+
+Needs Android 10 or newer.
+
 ## Privacy
 
 LuxTunes Mobile collects nothing about you: no accounts, ads, analytics, or tracking.
@@ -135,8 +151,10 @@ shows. A phone kept with "Remember this phone" connects again without a code; an
 is forgotten when it disconnects or goes quiet for two minutes. Neither side searches the
 network or announces itself.
 
-Radio Mix is worked out on the phone. The mix and your Radio Mix likes and dislikes are kept in
-the app's private storage (never the shared `LuxTunes` folder), and are never sent or synced.
+Radio Mix is worked out on the phone. The current mix, its songs, and your Radio Mix likes and
+dislikes are kept in the app's private storage (never the shared `LuxTunes` folder), and are
+never sent. Only saved mixes go to LuxTunes at a sync: their names, what they start from, and
+Discover.
 
 ## Credits
 

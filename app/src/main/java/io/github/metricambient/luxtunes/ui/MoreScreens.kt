@@ -127,8 +127,8 @@ private val HELP: List<Pair<String, String>> = listOf(
         "(whichever you synced to). You can change it later in Settings → Library & Sync.",
     "Plays, ratings, and playlists go back to LuxTunes" to
         "Everything you do here is remembered: songs played and skipped, star ratings, " +
-        "playlists you make or change, song details you edit, songs you add, and equalizer " +
-        "changes. At the next sync, LuxTunes picks it all up, so your computer library stays " +
+        "playlists and saved Radio Mixes you make or change, song details you edit, songs you add, " +
+        "and equalizer changes. At the next sync, LuxTunes picks it all up, so your computer library stays " +
         "up to date.\n\n" +
         "A song counts as played when it plays to the end, and as skipped when you press Next " +
         "between 2 and 20 seconds into it (from the app, the notification, headphones, or the " +
@@ -193,12 +193,14 @@ private val HELP: List<Pair<String, String>> = listOf(
         "by a refresh.",
     "Playing music" to
         "Tap a song to play it (Settings → Tabs & Browsing → Default Song Action decides what plays: the " +
-        "list from that song, just that song, or the list shuffled).\n\n" +
+        "list from that song, just that song, or the list shuffled). Tapping the song already " +
+        "playing from that same list opens Now Playing without starting it again.\n\n" +
         "The floating bar near the bottom shows what's playing; tap it for Now Playing. Beside " +
         "it, Play plays whatever screen you're on (a tab, an artist, an album, a playlist, or the " +
         "Radio Mix). The Shuffle switch next to it (lit while on) makes Play shuffle; each screen " +
         "remembers whether you had it on. Tapping the bar grows it into Now Playing, art and all; Back shrinks it back.\n\n" +
-        "In Now Playing, the stars under the art rate the song. Tap the album art (or the empty " +
+        "In Now Playing, the stars above the controls rate the song (Settings → Appearance → Hide " +
+        "Ratings hides them). Tap the album art (or the empty " +
         "space around it) to see the lyrics, and again to hide them; a song without lyrics says so. " +
         "With timed lyrics from LuxTunes, the " +
         "line being sung lights up and stays in the middle (Settings → Appearance turns this off).\n\n" +
@@ -209,8 +211,7 @@ private val HELP: List<Pair<String, String>> = listOf(
         "seconds, then pause and go again.\n\n" +
         "The bar at the bottom of Now Playing has Get Info, Radio Mix (a mix from the song), the " +
         "sleep timer, the equalizer, Add to Playlist, the queue (the Radio Mix while one plays), " +
-        "and More. To go back, use the phone's own Back. On album, artist, and playlist pages, " +
-        "the button at the left of the bar is Get Info for the page's songs.\n\n" +
+        "and More. To go back, use the phone's own Back.\n\n" +
         "Shuffle works as in LuxTunes: albums you've heard in the last two weeks come up early " +
         "less often, and songs you heard in the last two days (or this session) wait until " +
         "everything else has played. Albums and artists are kept well apart: in a big list, " +
@@ -229,7 +230,8 @@ private val HELP: List<Pair<String, String>> = listOf(
         "Each tab remembers where you were in it.\n\n" +
         "The Albums tab has quick filters along the top: All, Recently Added, and Compilations.\n\n" +
         "The tabs are along the bottom, with More at the bottom right (Search, Radio Mix, Sleep Timer, Add Folder, " +
-        "Rescan Device, Change Theme, Check for Updates, and Settings). When there are more tabs " +
+        "Wi-Fi Sync and Connect to TV once they are set up, Rescan Device, Change Theme, Check for Updates, " +
+        "and Settings). When there are more tabs " +
         "than fit, an arrow at the edge shows which way they are; tap it or swipe the tabs.",
     "Adding songs from the phone" to
         "Settings → Library & Sync → Add Folder to Library (also in the ⋮ menus) moves the songs in " +
@@ -279,17 +281,18 @@ private val HELP: List<Pair<String, String>> = listOf(
     "Queue (Up Next)" to
         "In any ⋮ menu, Add to Queue plays songs right after the current one (and after anything " +
         "you queued before). Add to End of Queue puts them at the very end.\n\n" +
-        "See or change the queue with the list button at the bottom of Now Playing; Back " +
-        "returns to Now Playing.",
+        "See or change the queue with the list button at the bottom of Now Playing (Back " +
+        "returns to Now Playing), or with Up Next at the top of the Playlists tab.",
     "Artists, albums, and playlists" to
         "On an artist page, two buttons beside the picture switch with one tap: shuffling by " +
         "songs or by albums (or long-press the Shuffle switch beside the floating bar and pick " +
         "Shuffle by Song or Shuffle by Album; while Shuffle is on, it shows Song or Album), and Song View (all the songs in one list) or Album View. Each artist " +
         "remembers its own shuffle choices; Song View or Album View is kept for next time.\n\n" +
-        "Back (the arrow) is at the bottom left of every page, and More (⋮) at the bottom right. " +
+        "To go back, use the phone's own Back. The bar at the bottom of a page has Get Info for " +
+        "the page's songs at the left (Search on pages without songs) and More (⋮) at the right. " +
         "Between them, as in Now Playing: Radio Mix (a mix from the album or artist; on a playlist " +
         "it opens the Radio Mix), the sleep timer, the equalizer, Add to Playlist (for the page's " +
-        "songs) and the queue. Get Info for the page's songs is in More.\n\n" +
+        "songs), and the queue.\n\n" +
         "Below an artist's albums, Featured On lists songs by other artists that feature them, " +
         "and Play takes them in with the artist's own songs " +
         "(Settings → Tabs & Browsing → Exclude Featured hides them).\n\n" +
@@ -331,7 +334,7 @@ private val HELP: List<Pair<String, String>> = listOf(
     "Making it look your way" to
         "Settings → Appearance: choose Dark, Material, or Light, and your own background, accent, and " +
         "text colors. Auto Accent takes the accent from the album art. Further down: no album " +
-        "art, and highlighting timed lyrics.\n\n" +
+        "art, highlighting timed lyrics, and Hide Ratings (no stars in Now Playing).\n\n" +
         "Settings → Tabs & Browsing: choose which tabs show and what a tap does. In the overview, " +
         "long-press a tab at the bottom and drag it where you want it (hold it near an edge to " +
         "scroll the bar). It also has smart playlists at the end of the list, grouping " +
@@ -367,6 +370,19 @@ private val HELP: List<Pair<String, String>> = listOf(
         "same GitHub page. It plays your library streamed from LuxTunes on your computer, over your " +
         "home network (pair it with TV Streaming in LuxTunes' Preferences → Network). This phone app " +
         "never streams, and the two can be installed side by side.",
+    "The phone as a TV remote" to
+        "On the TV, turn on Settings → Phone Remote; it shows the TV's address. On the phone, open " +
+        "Settings → Connect to TV, enter that address, tap Pair, and type the code the TV shows. " +
+        "Both need Android 10 or newer.\n\n" +
+        "While connected, the phone shows the TV's library instead of its own: Playlists, Artists, " +
+        "Albums, Songs, and Search. Tap a song to play it on the TV; ⋮ adds it to the TV's queue or " +
+        "starts a Radio Mix. The bar at the bottom shows what the TV is playing, and the phone's " +
+        "notification controls the TV. No music plays on the phone.\n\n" +
+        "You can make playlists and add songs to them; they're made in LuxTunes on the computer. " +
+        "If you ticked Remember this phone on the TV, the phone can also rename and delete " +
+        "playlists and remove songs from them, and it connects again later without a code: tap " +
+        "Connect beside the TV (Connect to TV is also in the main More menu).\n\n" +
+        "Disconnect, or closing the app, ends the connection. It never reconnects by itself.",
     "Something's not right" to
         "• No music: make sure the sync finished, then use Rescan Device in the main More menu or Settings.\n" +
         "• Plays or ratings didn't reach LuxTunes: open the app once after listening, before syncing.\n" +
