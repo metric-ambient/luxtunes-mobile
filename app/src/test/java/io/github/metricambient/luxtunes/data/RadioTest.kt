@@ -141,6 +141,7 @@ class RadioTest {
     @Test
     fun radioIsKeptPrivateAndNeverSynced() {
         // The radio and likes go only to the app's private files, never to the LuxTunes folder or changes.json.
+        // Only saved mixes sync (their names, start, and Discover; not their songs).
         fun source(name: String) = listOf("src/main/java", "app/src/main/java").map { java.io.File(it, "io/github/metricambient/luxtunes/data/$name") }
             .first { it.exists() }.readText()
         val store = source("RadioStore.kt").lines().map { it.trim() }
@@ -148,7 +149,10 @@ class RadioTest {
         assertTrue("context.filesDir" in store)
         assertFalse("LuxFolder" in store || "changes" in store.lowercase())
         val sync = source("Repository.kt") + source("PendingChanges.kt")
-        assertFalse(Regex("radio", RegexOption.IGNORE_CASE).containsMatchIn(sync))
+        assertFalse(Regex("RadioStore|opinion|likes|current\\.json", RegexOption.IGNORE_CASE).containsMatchIn(sync))
+        val mixes = source("SavedMixes.kt")
+        val sent = mixes.substringAfter("fun pendingEntries").substringBefore("fun pendingIds")
+        assertFalse("songs" in sent)
     }
 
     @Test
