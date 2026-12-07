@@ -114,6 +114,7 @@ import io.github.metricambient.luxtunes.tv.streaming.StreamingLibrary
 import io.github.metricambient.luxtunes.pairing.PairingMath
 import io.github.metricambient.luxtunes.tv.remote.RemoteServer
 import io.github.metricambient.luxtunes.tv.streaming.TvPairing
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -280,16 +281,34 @@ private fun Gone(nav: TvNav) {
 
 // ---- Playing ------------------------------------------------------------------------------
 
-/** Play `list` from `start`, and show Now Playing (or the video). */
+/** The list the TV last started playing from (its songs, in order). */
+private object PlayingFrom {
+    var ids: List<String> = emptyList()
+}
+
+/**
+ * Play `list` from `start`, and show Now Playing (or the video). A song that is already
+ * playing from this same list just shows Now Playing, without starting again; from any other
+ * list it starts again, with that list as the queue.
+ */
 fun play(app: LuxTunesApp, nav: TvNav, list: List<Track>, start: Int = 0) {
     if (list.isEmpty()) return
     val at = start.coerceIn(0, list.lastIndex)
+    val t = list[at]
+    val ids = list.map { it.id }
+    val state = app.player.state.value
+    if (!t.isVideo && state.currentId == t.id && PlayingFrom.ids == ids && state.queue.toHashSet().containsAll(ids)) {
+        nav.go(TvPage.NowPlaying)
+        return
+    }
+    PlayingFrom.ids = ids
     app.player.play(list, at)
-    nav.go(if (list[at].isVideo) TvPage.Video else TvPage.NowPlaying)
+    nav.go(if (t.isVideo) TvPage.Video else TvPage.NowPlaying)
 }
 
 fun shuffle(app: LuxTunesApp, nav: TvNav, list: List<Track>) {
     if (list.isEmpty()) return
+    PlayingFrom.ids = list.map { it.id }
     app.player.shuffle(list)
     nav.go(TvPage.NowPlaying)
 }
@@ -727,15 +746,40 @@ private fun PlaylistGrid(
 private class SideButton(val key: String, val label: String, val short: String, val icon: ImageVector, val onClick: () -> Unit)
 
 /**
+ * Left from a list beside a page's buttons: focus goes to the button `to` gives (null: Left as
+ * usual), not past the buttons to the side bar. Only while what has focus passes `from` (not a
+ * row's ⋮ button, whose Left goes to its own row).
+ */
+private fun Modifier.leftTo(
+    page: String, focus: PageFocus, scope: CoroutineScope, to: () -> String?,
+    from: (String?) -> Boolean = { it?.startsWith("menu:") != true },
+): Modifier = onPreviewKeyEvent { e ->
+    if (e.type != KeyEventType.KeyDown || e.key != Key.DirectionLeft) return@onPreviewKeyEvent false
+    val key = to() ?: return@onPreviewKeyEvent false
+    if (!from(TvFocus.last[page])) return@onPreviewKeyEvent false
+    scope.launch {
+        focus.noteFocus(key)
+        withFrameNanos { }
+        if (!focus.enter()) {
+            withFrameNanos { }
+            focus.enter()
+        }
+    }
+    true
+}
+
+/**
  * An album, podcast, audiobook, or playlist: the cover, its name and a line under it, and
  * Play (and Shuffle, and `more` buttons) on the left; the list on the right, numbered when
- * `numbers` is given.
+ * `numbers` is given. `artists`: each song's artist under its name (playlists, Radio Mixes,
+ * and albums by more than one artist).
  */
 @Composable
 private fun ListPage(
     nav: TvNav, page: String, cover: Track?, title: String, line: String, tracks: List<Track>,
     dates: Boolean = false, numbers: List<String>? = null, fallback: Color? = null,
     onPlay: (Int) -> Unit, onShuffle: (() -> Unit)?, more: List<SideButton> = emptyList(),
+    artists: Boolean = tracks.mapTo(HashSet()) { it.artist }.size > 1,
 ) {
     val app = app()
     val state by app.player.state.collectAsState()
@@ -777,9 +821,15 @@ private fun ListPage(
                 for (b in more) TvIconButton(b.icon, b.label, b.onClick, focus = focus, key = b.key, text = b.short)
             }
         }
-        LazyColumn(Modifier.weight(1f), state = list) {
+        // Left from the list goes to Play (the side bar is Left from the buttons).
+        LazyColumn(Modifier.weight(1f).leftTo(page, focus, scope, to = { "play" }), state = list) {
             itemsIndexed(tracks, key = { _, t -> t.id }) { i, t ->
-                TrackRow(nav, t, playing = state.currentId == t.id, focus = focus, second = if (dates) dateOf(t) else null,
+                val second = when {
+                    dates -> dateOf(t)
+                    artists -> t.artist.ifBlank { null }
+                    else -> null
+                }
+                TrackRow(nav, t, playing = state.currentId == t.id, focus = focus, second = second,
                     number = numbers?.getOrNull(i)) { onPlay(i) }
             }
         }
@@ -840,7 +890,10 @@ private fun TrackRow(
                             else -> Color.White
                         },
                     )
-                    if (second != null) Text(second, fontSize = 12.sp, maxLines = 1, color = if (focused) Color.DarkGray else TvColors.second)
+                    if (second != null) {
+                        Text(second, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            color = if (focused) Color.DarkGray else TvColors.second, modifier = Modifier.padding(top = 2.dp))
+                    }
                     if (long) progressOf(repo, t)?.let {
                         ProgressLine(it, Modifier.padding(top = 6.dp).width(165.dp))
                     }
@@ -898,7 +951,7 @@ private fun RadioPage(nav: TvNav) {
     ListPage(
         nav, "Radio", cover, radio.title, plural(tracks.size, "song"), tracks,
         numbers = numbersFor(tracks, own = false), fallback = if (cover == null) pastelFor(radio.title) else null,
-        onPlay = { play(app, nav, tracks, it) }, onShuffle = null,
+        onPlay = { play(app, nav, tracks, it) }, onShuffle = null, artists = true,
         more = listOfNotNull(seed?.let { s ->
             SideButton("new", "New Radio Mix", "New Mix", LuxIcons.RadioMix) { playRadio(app, context, s, radio.kind) }
         }),
@@ -916,7 +969,7 @@ private fun PlaylistPage(nav: TvNav, id: String) {
     ListPage(
         nav, "Playlist:$id", cover, playlist.name, plural(tracks.size, "song"), tracks,
         numbers = numbersFor(tracks, own = false), fallback = if (cover == null) pastelFor(id) else null,
-        onPlay = { play(app, nav, tracks, it) }, onShuffle = { shuffle(app, nav, tracks) },
+        onPlay = { play(app, nav, tracks, it) }, onShuffle = { shuffle(app, nav, tracks) }, artists = true,
     )
 }
 
@@ -986,6 +1039,8 @@ private fun ShowPage(nav: TvNav, show: TvShow) {
         else -> "Play ${episodeName(next)}"
     }
     val focus = rememberPageFocus("Show:${show.name}", listOf("next") + show.seasons.map { "s:${it.key}" } + all.map { it.id })
+    val scope = rememberCoroutineScope()
+    val page = "Show:${show.name}"
 
     Row(Modifier.fillMaxSize().padding(horizontal = 60.dp, vertical = 36.dp), horizontalArrangement = Arrangement.spacedBy(48.dp)) {
         Column(Modifier.width(255.dp)) {
@@ -1002,14 +1057,19 @@ private fun ShowPage(nav: TvNav, show: TvShow) {
         }
         Column(Modifier.weight(1f)) {
             if (show.seasons.size > 1) {
-                Row(Modifier.focusRestorer().padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                // Left from the first season goes to the Play button.
+                Row(
+                    Modifier.focusRestorer().padding(bottom = 10.dp)
+                        .leftTo(page, focus, scope, to = { "next" }, from = { it == "s:${show.seasons.first().key}" }),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     show.seasons.forEachIndexed { i, s ->
                         TvButton(s.name, { season = i }, focus = focus, key = "s:${s.key}", chosen = i == season, small = true,
                             onFocused = { season = i })
                     }
                 }
             }
-            LazyColumn {
+            LazyColumn(Modifier.leftTo(page, focus, scope, to = { "next" })) {
                 itemsIndexed(chosen.tracks, key = { _, t -> t.id }) { i, t ->
                     TrackRow(nav, t, playing = state.currentId == t.id, focus = focus) { play(app, nav, chosen.tracks, i) }
                 }
