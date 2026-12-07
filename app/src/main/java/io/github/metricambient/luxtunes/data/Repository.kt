@@ -110,7 +110,7 @@ data class LibraryState(
  *    reading (see settleChangesFile), so nothing is lost or counted twice.
  *  - Playlist changes (format v2) travel the same way, as PlaylistEdits.
  */
-class Repository(private val context: Context, private val prefs: Prefs) {
+class Repository(private val context: Context, private val prefs: Prefs, private val mixes: SavedMixes? = null) {
     internal val db = AppDatabase(context)        // Podcasts reads and writes its tables too
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val lock = Mutex()
@@ -347,6 +347,32 @@ class Repository(private val context: Context, private val prefs: Prefs) {
         }
     }
 
+    /** library.db's saved Radio Mixes; null when it has no `radio_mixes` table (an older LuxTunes). */
+    private fun readRadioMixes(file: File): List<SavedMix>? = try {
+        android.database.sqlite.SQLiteDatabase.openDatabase(file.path, null, android.database.sqlite.SQLiteDatabase.OPEN_READONLY).use { sql ->
+            val has = sql.rawQuery("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'radio_mixes'", null).use { it.moveToFirst() }
+            if (!has) return null
+            val list = ArrayList<SavedMix>()
+            sql.rawQuery("SELECT persistent_id, name, kind, seed, discover, date_modified FROM radio_mixes", null).use { c ->
+                while (c.moveToNext()) {
+                    val id = c.getString(0)?.trim().orEmpty()
+                    val kind = c.getString(2)?.trim().orEmpty()
+                    if (id.isEmpty() || kind !in Radio.KINDS) continue
+                    val modified = c.getString(5)?.let { runCatching { java.time.Instant.parse(it).toEpochMilli() }.getOrNull() } ?: 0L
+                    list += SavedMix(
+                        id = id, name = SavedMix.cleanName(c.getString(1).orEmpty()), kind = kind,
+                        seedId = c.getString(3).orEmpty(), discover = !c.isNull(4) && c.getInt(4) != 0,
+                        dateAdded = modified, dateModified = modified,
+                    )
+                }
+            }
+            list
+        }
+    } catch (e: Exception) {
+        Log.w(TAG, "couldn't read the saved Radio Mixes in library.db: $e")
+        null
+    }
+
     private fun importIfNew(folder: File) {
         val source = File(folder, LuxFolder.DATABASE)
         val stamp = "${source.lastModified()}:${source.length()}"
@@ -372,6 +398,8 @@ class Repository(private val context: Context, private val prefs: Prefs) {
                 tagEdits.clear()
                 folderEdits.clear()
             }
+            // Saved Radio Mixes: LuxTunes' list (when it sends one), with the phone's changes laid over it.
+            mixes?.takeLibrary(readRadioMixes(copy), newLibrary = oldId != null && newId != null && oldId != newId)
             // What LuxTunes took is in this library.db now. A playlist made on the
             // phone that isn't there (LuxTunes skipped it, or the sync stopped
             // early) is sent again instead of vanishing from the phone.
@@ -509,6 +537,7 @@ class Repository(private val context: Context, private val prefs: Prefs) {
         }
         db.savePending(after)
         for (e in after) if (e.isEmpty) pending.remove(e.id) else pending[e.id] = e
+        mixes?.delivered(remainder.radioMixes)
         val foldersArrived = folderEdits.values.filter { it.state == PlaylistEdit.WRITTEN && it.id.uppercase() !in remainder.folders }
         db.setFolderEditStates(foldersArrived.map { it.id }, PlaylistEdit.DELIVERED)
         for (e in foldersArrived) folderEdits[e.id] = e.copy(state = PlaylistEdit.DELIVERED)
@@ -556,6 +585,9 @@ class Repository(private val context: Context, private val prefs: Prefs) {
         // Playlist folders: only to a LuxTunes that takes them (info.playlist_folders).
         val foldersOk = v2 && db.meta("playlist_folders") == "1"
         val waitingFolders = if (foldersOk) folderEdits.values.filter { it.state != PlaylistEdit.DELIVERED }.sortedBy { it.created } else emptyList()
+        // Saved Radio Mixes: only to a LuxTunes that sends them (SavedMixes knows).
+        val mixIds = if (v2) mixes?.pendingIds().orEmpty() else emptySet()
+        val mixesOut = if (v2) mixes?.pendingEntries().orEmpty() else emptyList()
         val eqState = db.meta("eq_state").orEmpty()
         val eqJson = if (v2 && (eqState == "new" || eqState == "written")) db.meta("eq_phone") else null
         val added = if (v2) db.loadPhoneTrackRows().filter { it.second != PlaylistEdit.DELIVERED } else emptyList()
@@ -583,10 +615,11 @@ class Repository(private val context: Context, private val prefs: Prefs) {
             placesOut,
             settingsOut,
             waitingFolders.map { ChangesJson.folderEntry(it) },
+            mixesOut,
         )
         val current = if (file.isFile) runCatching { file.readText() }.getOrNull() else null
         if (entries.isEmpty() && waiting.isEmpty() && eqJson == null && added.isEmpty() && edited.isEmpty() && newName == null &&
-            subs.isEmpty() && placesOut.isEmpty() && settingsOut == null && waitingFolders.isEmpty() &&
+            subs.isEmpty() && placesOut.isEmpty() && settingsOut == null && waitingFolders.isEmpty() && mixesOut.isEmpty() &&
             (current == null || ChangesJson.isEmptied(current))
         ) return
         if (text != current) {
@@ -607,6 +640,7 @@ class Repository(private val context: Context, private val prefs: Prefs) {
             db.savePending(marked)
             for (e in marked) pending[e.id] = e
         }
+        mixes?.markWritten(mixIds)
         if (eqJson != null && eqState == "new") db.setMeta("eq_state", "written")
         if (settingsOut != null && settingsState == "new") db.setMeta("podcast_settings_state", "written")
         for ((id, position) in placesOut) {

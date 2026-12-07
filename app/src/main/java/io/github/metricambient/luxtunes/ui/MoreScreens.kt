@@ -267,12 +267,15 @@ private val HELP: List<Pair<String, String>> = listOf(
         "as ⊘. Tap the lit one again to undo. Refresh makes a new mix from the same start; Discover " +
         "(lit while on) prioritizes related songs you rarely or never play. More (⋮) has Likes & " +
         "Dislikes (also in Settings).\n\n" +
-        "Save Mix keeps the mix under Playlists → Radio Mixes. It keeps what the mix is made from " +
-        "(the song, album, or artist, and Discover), not a fixed list: opening it starts the mix " +
-        "again, and it keeps adding songs as it plays. A saved mix is named after what it started " +
-        "from, with \u201cRadio\u201d after it; Rename and Delete are in its ⋮ menu.\n\n" +
-        "Radio Mix is worked out on this phone. Nothing about it is sent anywhere, and saved mixes " +
-        "and likes stay on this phone.",
+        "Save Mix keeps the mix under Playlists → Radio Mixes. Opening a saved mix brings it back " +
+        "with its songs as they were, and it keeps adding songs as it plays; what happens to it " +
+        "while it plays (songs added or taken off, Refresh, Discover) stays with it. A saved mix " +
+        "is named after what it started from, with \u201cRadio\u201d after it; Rename and Delete " +
+        "are in its ⋮ menu.\n\n" +
+        "Saved mixes sync with LuxTunes (when LuxTunes on the computer has them): their names, " +
+        "what they start from, and Discover. Their songs stay on each device, so a mix saved on " +
+        "the computer starts fresh the first time it is opened here. Likes and dislikes stay on " +
+        "this phone.",
     "Queue (Up Next)" to
         "In any ⋮ menu, Add to Queue plays songs right after the current one (and after anything " +
         "you queued before). Add to End of Queue puts them at the very end.\n\n" +

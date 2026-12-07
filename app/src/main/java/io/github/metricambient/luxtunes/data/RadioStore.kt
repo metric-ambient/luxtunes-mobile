@@ -20,7 +20,7 @@ import java.io.File
  * (files/radio/), never in the shared LuxTunes folder, and never sent anywhere: nothing
  * here goes into changes.json. Each phone has its own radio and its own likes.
  */
-class RadioStore(private val context: Context, private val repository: Repository) {
+class RadioStore(private val context: Context, private val repository: Repository, private val mixes: SavedMixes? = null) {
     private val folder = File(context.filesDir, "radio")
     private val currentFile = File(folder, "current.json")
     private val likesFile = File(folder, "likes.json")
@@ -74,9 +74,22 @@ class RadioStore(private val context: Context, private val repository: Repositor
         save(radio)
     }
 
-    /** A saved mix started again: its start and Discover, with its name. Its songs, in order. */
-    suspend fun start(mix: SavedMix, seed: Track): List<Track> = work {
-        val radio = RadioMix.start(input(), mix.kind, seed, discover = mix.discover)
+    /**
+     * A saved mix opened: the current radio again, with the songs it had (and growing from
+     * there). One with no songs here yet (saved on the other device) starts fresh from its
+     * song. Its songs, in order; empty when neither is possible.
+     */
+    suspend fun open(mix: SavedMix): List<Track> = work {
+        val input = input()
+        val songs = mix.songs.filter { it in input.byId }
+        val seed = input.byId[mix.seedId]
+        val fresh = seed?.let { RadioMix.start(input, mix.kind, it, discover = mix.discover) }
+        val radio = when {
+            songs.isNotEmpty() -> (fresh ?: Radio(mix.kind, mix.seedId, mix.shownName, emptyList(), emptyList(), mix.discover))
+                .copy(trackIds = songs, discover = mix.discover)
+            fresh != null -> fresh
+            else -> return@work emptyList()
+        }
         save(radio.copy(title = mix.shownName, savedId = mix.id))
     }
 
@@ -149,6 +162,7 @@ class RadioStore(private val context: Context, private val repository: Repositor
     private fun save(radio: Radio): List<Track> {
         _radio.value = radio
         writeRadio(radio)
+        mixes?.keepSongs(radio)          // a saved mix keeps its songs as they change
         return tracks(radio, repository.state.value)
     }
 

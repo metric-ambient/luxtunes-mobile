@@ -77,6 +77,7 @@ object ChangesJson {
         positions: Map<String, Long> = emptyMap(),
         podcastSettings: String? = null,
         folders: List<String>? = null,
+        radioMixes: List<String>? = null,
     ): String {
         val sb = StringBuilder()
         sb.append("{\"version\": ").append(if (playlists != null) VERSION_2 else VERSION)
@@ -113,6 +114,12 @@ object ChangesJson {
             sb.append(", \"playlists\": [")
             sb.append(playlists.joinToString(",") { "\n  $it" })
             sb.append(if (playlists.isEmpty()) "]" else "\n]")
+            // Saved Radio Mixes (LuxTunes with a radio_mixes table in library.db).
+            if (!radioMixes.isNullOrEmpty()) {
+                sb.append(", \"radio_mixes\": [")
+                sb.append(radioMixes.joinToString(",") { "\n  $it" })
+                sb.append("\n]")
+            }
             if (equalizer != null) sb.append(", \"equalizer\": ").append(equalizer)
             if (!addedTracks.isNullOrEmpty()) {
                 sb.append(", \"added_tracks\": [")

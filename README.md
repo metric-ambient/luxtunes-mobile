@@ -60,9 +60,9 @@ them. The phone's own library does not change.
 - Radio Mix: start one from a song, album, or artist (the Radio Mix button or a ⋮ menu) for an endless mix of related songs
   from your library, picked by genre closeness (from a built-in genre list), artist, your
   playlists, plays, ratings, and year. Like (♥) or turn down (⊘) songs, Refresh, Discover
-  (songs you rarely play), and Save Mix: a saved mix keeps what it is made from, not its songs,
-  and starts again (and keeps growing) when opened from Playlists → Radio Mixes. Worked out on
-  the phone; nothing is sent or synced.
+  (songs you rarely play), and Save Mix: Playlists → Radio Mixes brings a saved mix back with its
+  songs, and it keeps growing as it plays. Saved mixes (their names, what they start from, and
+  Discover) sync with LuxTunes when it has them; their songs and the likes stay on the phone.
 - Songs with several genres ("Metalcore, Post-hardcore") are listed under each genre, and
   songs by several artists (LuxTunes 0.9.2's Artists, "Lümen; Grayfield") under each artist.
   Get Info edits Genre, Artists, and Featured Artist as pills.
@@ -190,7 +190,8 @@ The folder format is described in the LuxTunes repo
   own storage whenever a sync replaces it.
 - `changes.json` is how the phone talks back: plays and skips since the last sync, ratings
   changed on the phone, and (format 2) playlist changes, equalizer changes, songs added with
-  Add Folder, and edited song details. LuxTunes adds them to the library and empties the
+  Add Folder, edited song details, and saved Radio Mixes (when `library.db` has a
+  `radio_mixes` table). LuxTunes adds them to the library and empties the
   file, keeping anything the phone wrote while it was reading; the app then keeps only what
   hasn't arrived yet. Besides that file, the app only writes song files it adds with Add
   Folder, and deletes the ones you delete.

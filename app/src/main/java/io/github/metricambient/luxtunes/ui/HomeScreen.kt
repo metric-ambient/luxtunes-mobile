@@ -738,16 +738,16 @@ internal fun LazyListScope.playlistItems(
     }
 }
 
-/** A saved Radio Mix: a tap starts it again; ⋮ has Rename… and Delete. Greyed when its song is not on the phone. */
+/** A saved Radio Mix: a tap opens it (with the songs it had); ⋮ has Rename… and Delete. Greyed when it cannot be opened here. */
 @Composable
 private fun SavedMixRow(m: SavedMix, nav: NavHostController, library: LibraryState, settings: AppSettings) {
     val app = app()
-    val here = m.seedId in library.byId
+    val here = m.seedId in library.byId || m.songs.any { it in library.byId }
     val from = when (m.kind) { "album" -> "From an album"; "artist" -> "From an artist"; else -> "From a song" }
     ListRow(
         title = m.shownName,
         subtitle = if (here) "Radio Mix · $from" + (if (m.discover) " · Discover" else "") else "Its song is not on this phone",
-        onClick = { playSavedMix(app, nav, m) },
+        onClick = { openSavedMix(app, nav, m) },
         leading = optional(settings.playlistIcons) { PlaylistIcon(LuxIcons.RadioMix, if (here) Lux.text else Lux.dim) },
         dimTitle = !here,
         menu = listOf(

@@ -63,16 +63,19 @@ fun startRadio(app: LuxTunesApp, nav: NavHostController, kind: String, seed: Tra
     }
 }
 
-/** A saved Radio Mix opened: the mix starts again from what it was made from, and plays. */
-fun playSavedMix(app: LuxTunesApp, nav: NavHostController, mix: SavedMix) {
-    val seed = app.repository.track(mix.seedId)
-    if (seed == null) { Notice.show("Its song is not on this phone"); return }
+/**
+ * A saved Radio Mix opened: it becomes the Radio Mix again, with the songs it had (one saved
+ * on the other device starts fresh the first time), and the Radio Mix screen shows it. It
+ * does not start playing.
+ */
+fun openSavedMix(app: LuxTunesApp, nav: NavHostController, mix: SavedMix) {
     if (app.radio.busy.value) return
-    Notice.show("Starting ${mix.shownName}…")
     radioScope.launch {
-        val tracks = app.radio.start(mix, seed)
-        if (tracks.isEmpty()) { Notice.show("No related songs found"); return@launch }
-        app.player.play(tracks)
+        val tracks = app.radio.open(mix)
+        if (tracks.isEmpty()) {
+            Notice.show(if (app.repository.track(mix.seedId) == null) "Its song is not on this phone" else "No related songs found")
+            return@launch
+        }
         nav.go(Routes.RADIO)
     }
 }

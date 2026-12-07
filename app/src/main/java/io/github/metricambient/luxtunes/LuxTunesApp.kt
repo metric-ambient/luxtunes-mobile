@@ -42,11 +42,11 @@ class LuxTunesApp : Application(), ImageLoaderFactory {
         prefs = Prefs(this)
         PlayChoices.load(this)       // each screen's Shuffle switch and shuffle-by choice
         WifiSync.load(this)          // Wi-Fi sync on or off, and the paired computer
-        repository = Repository(this, prefs)
+        mixes = SavedMixes(this)
+        repository = Repository(this, prefs, mixes)
         Podcasts.attach(this, repository)   // reads the subscriptions; goes online only on a tap
         player = PlayerConnection(this)
-        radio = RadioStore(this, repository)
-        mixes = SavedMixes(this)
+        radio = RadioStore(this, repository, mixes)
         prefs.current.let { Lux.use(LuxPalette(it.themeStyle, it.colors, it.autoAccent)) }
         UsbState.watch(this) { repository.transferMode = it }
         // Settings → Playback: play on connect, and High Priority Mode.
