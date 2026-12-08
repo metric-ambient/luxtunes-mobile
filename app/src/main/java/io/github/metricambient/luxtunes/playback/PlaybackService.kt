@@ -47,7 +47,6 @@ import io.github.metricambient.luxtunes.data.Shuffle
 import io.github.metricambient.luxtunes.data.RadioMix
 import io.github.metricambient.luxtunes.data.ReplayGain
 import io.github.metricambient.luxtunes.data.Track
-import io.github.metricambient.luxtunes.data.Transition
 import io.github.metricambient.luxtunes.Device
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
@@ -690,7 +689,7 @@ class PlaybackService : MediaLibraryService() {
 
     private fun maybeStartCrossfade() {
         val s = app.prefs.current
-        if (s.transition != Transition.CROSSFADE || !s.autoplay || fadeStart != 0L || sleepFadeStart != 0L) return
+        if (!s.crossfade || !s.autoplay || fadeStart != 0L || sleepFadeStart != 0L) return
         if (exo.repeatMode == Player.REPEAT_MODE_ONE || !exo.hasNextMediaItem()) return
         val duration = exo.duration
         if (duration == C.TIME_UNSET || duration <= 0) return

@@ -39,7 +39,6 @@ enum class SongSort(val label: String) {
 enum class GroupSort(val label: String) { NAME("Name"), ARTIST("Artist"), YEAR("Year"), SONGS("Number of songs") }
 
 /** How one song leads into the next. */
-enum class Transition(val label: String) { GAPLESS("Gapless"), CROSSFADE("Crossfade") }
 
 /** Loudness levelling from the files' ReplayGain tags. */
 enum class ReplayGain(val label: String) { OFF("Off"), SONG("Prefer Song Gain"), ALBUM("Prefer Album Gain") }
@@ -101,7 +100,7 @@ data class AppSettings(
     val albumSortReverse: Boolean = false,
     // Settings → Sound
     val autoplay: Boolean = true,                // off: stop after every song
-    val transition: Transition = Transition.GAPLESS,
+    val crossfade: Boolean = false,              // songs overlap; off: one after another with no gap
     val crossfadeSeconds: Int = 5,               // 1-15
     val musicSpeed: Float = 1f,                  // 0.5-2.0
     val musicPitchFix: Boolean = true,           // keep the pitch when the speed changes
@@ -185,7 +184,7 @@ class Prefs(context: Context) {
             artistSortReverse = sp.getBoolean("artistSortReverse", d.artistSortReverse),
             albumSortReverse = sp.getBoolean("albumSortReverse", d.albumSortReverse),
             autoplay = sp.getBoolean("autoplay", d.autoplay),
-            transition = enumOf(sp.getString("transition", null), d.transition),
+            crossfade = sp.getBoolean("crossfade", sp.getString("transition", null) == "CROSSFADE"),
             crossfadeSeconds = sp.getInt("crossfadeSeconds", d.crossfadeSeconds).coerceIn(1, 15),
             musicSpeed = sp.getFloat("musicSpeed", d.musicSpeed).coerceIn(0.5f, 2f),
             musicPitchFix = sp.getBoolean("musicPitchFix", d.musicPitchFix),
@@ -270,7 +269,7 @@ class Prefs(context: Context) {
             .putBoolean("artistSortReverse", s.artistSortReverse)
             .putBoolean("albumSortReverse", s.albumSortReverse)
             .putBoolean("autoplay", s.autoplay)
-            .putString("transition", s.transition.name)
+            .putBoolean("crossfade", s.crossfade)
             .putInt("crossfadeSeconds", s.crossfadeSeconds)
             .putFloat("musicSpeed", s.musicSpeed)
             .putBoolean("musicPitchFix", s.musicPitchFix)

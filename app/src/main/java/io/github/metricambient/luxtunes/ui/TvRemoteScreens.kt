@@ -144,8 +144,7 @@ fun TvConnectScreen(nav: NavHostController) {
             return@Column
         }
         RemoteBody(
-            "Control LuxTunes on a TV from this phone: browse its library, choose what plays, and add to its queue. " +
-                "While connected, the phone is a remote for the TV until you choose Disconnect or close the app.",
+            "Browse a TV's library and choose what it plays.",
             Modifier.padding(horizontal = 20.dp), dim = true,
         )
         if (known.isNotEmpty()) {

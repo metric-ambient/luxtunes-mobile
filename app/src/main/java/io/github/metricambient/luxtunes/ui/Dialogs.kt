@@ -99,7 +99,7 @@ fun DialogHost() {
         is DialogRequest.DeleteMix -> AlertDialog(
             onDismissRequest = { Dialogs.close() },
             title = { Text("Delete “${r.shownName}”?") },
-            text = { Text("The saved mix is deleted. Its songs stay, and a mix playing now carries on.") },
+            text = { Text("Its songs stay in your library.") },
             confirmButton = { TextButton(onClick = { app.mixes.delete(r.id); Dialogs.close() }) { Text("Delete") } },
             dismissButton = { TextButton(onClick = { Dialogs.close() }) { Text("Cancel") } },
         )

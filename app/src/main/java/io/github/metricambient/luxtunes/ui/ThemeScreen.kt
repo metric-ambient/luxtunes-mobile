@@ -133,9 +133,7 @@ fun ThemeSettingsScreen(nav: NavHostController) {
         HorizontalDivider(color = Lux.panel, modifier = Modifier.padding(top = 8.dp))
         ToggleRow(
             "Auto Accent",
-            "Take the accent color from the album art: the playing songs, or the album or artist " +
-                "you are looking at. When the art has no color that stands out on the background, " +
-                "your own accent color above is used. Works in all three styles.",
+            "Takes the accent color from the album art.",
             s.autoAccent,
         ) { on -> prefs.update { it.copy(autoAccent = on) } }
         HorizontalDivider(color = Lux.panel)
@@ -143,17 +141,17 @@ fun ThemeSettingsScreen(nav: NavHostController) {
         Heading("Album Art and Lyrics")
         ToggleRow(
             "Disable Album Art",
-            "Show every song, album, and artist as if it had no album art (a plain music note).",
+            "Shows a music note instead of album art.",
             s.noAlbumArt,
         ) { on -> prefs.update { it.copy(noAlbumArt = on) } }
         ToggleRow(
             "Highlight lyrics as they are sung",
-            "For songs with timed lyrics, the line being sung is lit up and kept in the middle.",
+            "Lights up the line being sung in timed lyrics.",
             s.followLyrics,
         ) { on -> prefs.update { it.copy(followLyrics = on) } }
         ToggleRow(
             "Hide Ratings",
-            "No stars in Now Playing. The album art stays where it is.",
+            "No stars in Now Playing.",
             s.hideRatings,
         ) { on -> prefs.update { it.copy(hideRatings = on) } }
         Spacer(Modifier.height(24.dp))

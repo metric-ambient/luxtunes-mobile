@@ -46,7 +46,6 @@ import androidx.navigation.NavHostController
 import io.github.metricambient.luxtunes.data.Eq
 import io.github.metricambient.luxtunes.data.EqSettings
 import io.github.metricambient.luxtunes.data.ReplayGain
-import io.github.metricambient.luxtunes.data.Transition
 import kotlin.math.roundToInt
 
 private fun speedLabel(speed: Float, pitchFix: Boolean): String =
@@ -59,7 +58,7 @@ private fun choosePreset(eq: EqSettings, set: (EqSettings) -> Unit) {
     Dialogs.show(DialogRequest.Choose("Equalizer Preset", names, selected) { i -> set(eq.copy(chosen = names[i])) })
 }
 
-/** Settings → Sound: how it sounds (transitions, equalizer, speed, ReplayGain, mono). */
+/** Settings → Sound: how it sounds (crossfade, equalizer, speed, ReplayGain, mono). Without crossfade, songs play with no gap. */
 @Composable
 fun SoundSettingsScreen(nav: NavHostController) {
     val app = app()
@@ -71,12 +70,10 @@ fun SoundSettingsScreen(nav: NavHostController) {
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         ScreenTitle(nav, "Sound")
-        ChoiceRow("Track Transitions", s.transition.label) {
-            Dialogs.show(DialogRequest.Choose("Track Transitions", Transition.entries.map { it.label }, s.transition.ordinal) { i ->
-                prefs.update { it.copy(transition = Transition.entries[i]) }
-            })
+        ToggleRow("Crossfade", "The next song fades in as the current one fades out.", s.crossfade) { on ->
+            prefs.update { it.copy(crossfade = on) }
         }
-        val fading = s.transition == Transition.CROSSFADE
+        val fading = s.crossfade
         Column(Modifier.fillMaxWidth().alpha(if (fading) 1f else 0.4f).padding(horizontal = 16.dp)) {
             Text("Crossfade time: ${s.crossfadeSeconds} s", color = Lux.text, fontSize = 16.sp)
             Slider(
@@ -91,7 +88,7 @@ fun SoundSettingsScreen(nav: NavHostController) {
         HorizontalDivider(color = Lux.panel)
 
         ToggleRow(
-            "Equalizer", "LuxTunes' ten-band equalizer, with the same presets as the computer.", eq.on,
+            "Equalizer", "Ten bands, with the same presets as LuxTunes.", eq.on,
         ) { on -> app.repository.setEqualizer(eq.copy(on = on)) }
         ChoiceRow("Equalizer Preset", if (eq.isManual) Eq.MANUAL else eq.current.name) {
             choosePreset(eq) { app.repository.setEqualizer(it) }
@@ -117,7 +114,7 @@ fun SoundSettingsScreen(nav: NavHostController) {
             })
         }
         ToggleRow(
-            "Force Mono", "Play everything in mono: both sides get the same sound.", s.forceMono,
+            "Force Mono", "Both sides play the same sound.", s.forceMono,
         ) { on -> prefs.update { it.copy(forceMono = on) } }
         Spacer(Modifier.height(24.dp))
     }

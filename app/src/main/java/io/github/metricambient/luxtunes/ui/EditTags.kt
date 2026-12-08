@@ -304,8 +304,7 @@ internal fun EditTagsDialog(ids: List<String>) {
                 }
                 field("comments", "Comments", Modifier.fillMaxWidth(), number = false)
                 Text(
-                    "The changes show here now and go to LuxTunes on your computer at the next sync, " +
-                        "which writes them into the song files." +
+                    "Changes go to LuxTunes at the next sync, which writes them into the song files." +
                         if (library.takesTagEdits) "" else "\n\nThe LuxTunes on your computer does not take " +
                             "edits from the phone yet. They are kept here and sent again at each sync until it does.",
                     color = Lux.dim, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp),

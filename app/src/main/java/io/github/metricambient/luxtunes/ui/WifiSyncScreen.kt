@@ -96,8 +96,7 @@ fun WifiSettingsScreen(nav: NavHostController) {
         }
         ToggleRow(
             "Wi-Fi Sync",
-            "Sync this phone with LuxTunes over Wi-Fi, without the cable. Sync once by cable with " +
-                "“Sync this phone over Wi-Fi” ticked in LuxTunes to pair a computer.",
+            "To pair a computer, sync once by cable with “Sync this phone over Wi-Fi” ticked in LuxTunes.",
             setup.on,
         ) { on -> WifiSync.setOn(context, on) }
         HorizontalDivider(color = Lux.panel)
@@ -167,7 +166,7 @@ fun WifiComputerScreen(nav: NavHostController, fingerprint: String) {
     if (askLeave) AlertDialog(
         onDismissRequest = { askLeave = false },
         title = { Text("Leave this screen?") },
-        text = { Text("The sync goes on in the background. Its progress shows in the notification, and you can come back here at any time.") },
+        text = { Text("The sync goes on in the background. The notification shows its progress.") },
         confirmButton = { TextButton(onClick = { askLeave = false; nav.popBackStack() }) { Text("Leave") } },
         dismissButton = { TextButton(onClick = { askLeave = false }) { Text("Stay") } },
     )

@@ -206,13 +206,12 @@ fun LibrarySettingsScreen(nav: NavHostController) {
         Spacer(Modifier.height(8.dp))
         ToggleRow(
             "Do not move original files on import",
-            "Add Folder copies the songs and leaves the originals where they are. This duplicates " +
-                "each file, so the songs take up twice the space.",
+            "Add Folder copies the songs instead of moving them, so they take twice the space.",
             settings.keepOriginals,
         ) { on -> app.prefs.update { it.copy(keepOriginals = on) } }
         HorizontalDivider(color = Lux.panel)
         Heading("Radio Mix")
-        ChoiceRow("Radio Mix Likes & Dislikes", "Songs you liked or turned down on a Radio Mix (kept on this phone only)") {
+        ChoiceRow("Radio Mix Likes & Dislikes", "Songs you liked or turned down on a Radio Mix") {
             nav.go(Routes.RADIO_LIKES)
         }
         HorizontalDivider(color = Lux.panel)
@@ -306,8 +305,7 @@ fun UpdateDialogs() {
             title = { Text("Check for updates?") },
             text = {
                 Text(
-                    "This connects to the internet: it asks github.com for the latest release of " +
-                        "LuxTunes. Nothing about you or your music is sent."
+                    "This asks github.com for the newest version of LuxTunes."
                 )
             },
             confirmButton = {
@@ -462,8 +460,7 @@ fun TabsSettingsScreen(nav: NavHostController) {
         Heading("Browsing")
         ToggleRow(
             "Group Compilations",
-            "In Artists, a compilation's songs are listed under the compilation (its Album Artist, or " +
-                "Various Artists), not under each song's own artist.",
+            "Lists a compilation's songs together under its album artist, instead of under each song's artist.",
             s.groupCompilations,
         ) { on ->
             prefs.update { it.copy(groupCompilations = on) }
@@ -471,12 +468,12 @@ fun TabsSettingsScreen(nav: NavHostController) {
         }
         ToggleRow(
             "Smart Playlists at end of list",
-            "In the Playlists tab, show smart playlists after your other playlists.",
+            "Shows Smart Playlists after Playlists on the Playlists tab.",
             s.smartAtEnd,
         ) { on -> prefs.update { it.copy(smartAtEnd = on) } }
         ToggleRow(
             "Exclude Featured",
-            "Excludes Featured On section in the Artist view.",
+            "Hides Featured On on artist pages.",
             s.excludeFeatured,
         ) { on -> prefs.update { it.copy(excludeFeatured = on) } }
         HorizontalDivider(color = Lux.panel)
@@ -600,28 +597,18 @@ fun AboutScreen(nav: NavHostController) {
         HorizontalDivider(color = Lux.panel)
         Heading("Privacy")
         Text(
-            "LuxTunes Mobile collects nothing about you. It has no accounts, no ads, no " +
-                "analytics, and no tracking. Your music, ratings, plays, and playlists stay on this " +
-                "phone and go only to your own computer, over the USB cable or your own Wi-Fi network, " +
-                "when you sync.\n\n" +
-                "Wi-Fi sync pairs the phone with your computer over the USB cable: each keeps the other's " +
-                "certificate, and the phone's key stays in Android's protected key storage. The phone only " +
-                "connects when you tap Sync Now or Connect Only, only to a paired computer, and only from the " +
-                "network it was paired on. It never listens and never searches the network. The computer can " +
-                "only reach the LuxTunes folders. The app makes up a random identifier once, so LuxTunes " +
-                "recognizes the phone; it is not tied to the phone or to you.\n\n" +
-                "The app goes online only when you choose Check for Updates (and it asks first). " +
-                "It then asks github.com for the newest version, and downloads it if you say so. " +
-                "Like any website, GitHub sees your internet address when that happens; nothing " +
-                "about you or your music is sent.\n\n" +
-                "Podcasts go online only when you tap Subscribe…, Refresh All, Refresh, or Download " +
-                "(and it asks first, every time). The app then contacts each " +
-                "podcast's own website, over secure (https://) connections only. Those sites, and services " +
-                "they use to count listeners, see your internet address, as they would for any podcast app. " +
-                "Nothing is checked in the background or when the app opens.\n\n" +
-                "Radio Mix is worked out on the phone, with a genre list that comes inside the app. The " +
-                "mix and your Radio Mix likes and dislikes are kept in the app's own private storage, " +
-                "never in the shared LuxTunes folder, and are never sent anywhere or synced.\n\n" +
+            "No account, no ads, and no usage data is sent.\n\n" +
+                "Going online: only for Check for Updates (github.com) and podcasts (each podcast's own " +
+                "website), and only after you tap and confirm. Every connection uses HTTPS, and an update is " +
+                "checked against GitHub's published checksum.\n\n" +
+                "On your home network: the phone connects to LuxTunes on your computer for Wi-Fi sync (port " +
+                "52740), only when you tap Sync Now or Connect Only, only to a computer it was paired with by " +
+                "cable, and only on the network where it was paired. It connects to a LuxTunes TV (port 52795) " +
+                "only when you choose Connect, after pairing with the code the TV shows. Local addresses only.\n\n" +
+                "Only paired devices connect. Both sides check certificates (TLS 1.3), and there is no server in " +
+                "between. The phone never listens for connections and never searches the network.\n\n" +
+                "Radio Mix is worked out on this phone. The current mix and your likes stay here; saved mixes go " +
+                "to LuxTunes at a sync.\n\n" +
                 "Genre data: MusicBrainz and Wikidata (CC0).",
             color = Lux.dim, fontSize = 15.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
         )

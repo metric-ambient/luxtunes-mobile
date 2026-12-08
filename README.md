@@ -73,7 +73,7 @@ the phone, and its own library does not change.
   Unknown sources in its developer settings.)
 - Movies and TV shows play full screen.
 - Settings → Sound: LuxTunes' ten-band equalizer with the same presets (synced with the
-  computer) and a preset per song, album, artist, or playlist (Set EQ…), crossfade or gapless, playback speed for music and for
+  computer) and a preset per song, album, artist, or playlist (Set EQ…), crossfade, playback speed for music and for
   audiobooks/podcasts, ReplayGain, and mono. Settings → Playback: autoplay, what happens
   during phone calls and when other apps play sound, and headphones and Bluetooth.
 - Sleep timer, from 15 minutes to 8 hours, fading out at the end.
@@ -98,9 +98,7 @@ the phone, and its own library does not change.
   they go to LuxTunes at the next sync (LuxTunes 0.8.2 or newer).
 - Picks up where you left off: the play queue, the song, and the position. Podcasts and
   audiobooks each start where you stopped, and that goes back to LuxTunes too (0.9.9 or newer).
-- Goes online only when you tap Check for Updates or a podcast button, and asks first every
-  time. Sync over Wi-Fi stays on your own network. No Google services, so it also runs on
-  de-Googled phones.
+- No Google services, so it also runs on de-Googled phones. (See Privacy for what goes online.)
 
 Needs Android 8 or newer.
 
@@ -121,40 +119,35 @@ Needs Android 10 or newer.
 
 ## Privacy
 
-LuxTunes Mobile collects nothing about you: no accounts, ads, analytics, or tracking.
-Your music, ratings, plays, and playlists stay on the phone and go only to your own
-computer, over USB or your own Wi-Fi network, when you sync.
+No account, no ads, and no usage data is sent. Your music, ratings, plays, and playlists go
+only to your own computer, over USB or your own network, when you sync.
 
-The app goes online only when you tap Check for Updates, or Subscribe, Refresh, or Download
-for podcasts, and it asks first every time. Nothing goes online by itself. GitHub (for
-updates) and each podcast's website then see your internet address, as any website would.
+**Going online.** The phone app goes online only for Check for Updates (github.com) and
+podcasts (each podcast's own website), and only after you tap and confirm. The TV app goes
+online only for Check for Updates. Every connection uses HTTPS, and an update is checked
+against GitHub's published checksum. GitHub and podcast sites see your internet address, as
+any website would.
 
-Wi-Fi sync pairs the phone with your computer over the USB cable: each keeps the other's
-certificate, and the phone's key stays in Android's protected key storage. The phone only
-connects when you tap Sync Now or Connect Only, only to a paired computer, and only from the
-network it was paired on; it never listens and never searches the network. The computer can
-only reach the `LuxTunes` folders. The app makes up a random identifier once, so LuxTunes
-recognizes the phone; it is not tied to the phone or to you.
+**On your home network.** Local addresses only, and only between paired devices. Both sides
+check certificates (TLS 1.3), each device's key stays in Android's protected key storage, and
+there is no server in between. Nothing announces itself or searches the network.
 
-The TV app goes online only when you choose Check for Updates. Streaming reaches only the
-computer it was paired with, on your home network, and only while the app is open: never the
-internet. Pairing uses a one-time code shown on the computer; each side keeps the other's
-certificate, the TV's key stays in Android's protected key storage, and the code never crosses
-the network. The protocol is in the LuxTunes repo
-([docs/tv-streaming-protocol.md](https://github.com/metric-ambient/luxtunes/blob/main/docs/tv-streaming-protocol.md)).
+- Wi-Fi sync: the phone connects to LuxTunes on your computer (port 52740) only when you tap
+  Sync Now or Connect Only, only to a computer it was paired with by cable, and only on the
+  network where it was paired. The computer can reach only the `LuxTunes` folders. The app
+  makes up a random identifier once, so LuxTunes recognizes the phone.
+- TV streaming: the TV connects only to the computer it was paired with (with a one-time code
+  shown on the computer), and only while the TV app is open. The protocol is in the LuxTunes
+  repo ([docs/tv-streaming-protocol.md](https://github.com/metric-ambient/luxtunes/blob/main/docs/tv-streaming-protocol.md)).
+- Phone remote: the TV accepts phones (port 52795) only while Settings → Phone Remote is on
+  and the TV app is open, and only phones paired with the code it shows. The phone connects
+  only when you choose Connect, and closing the phone app ends it. A phone kept with
+  "Remember this phone" connects again without a code; any other phone is forgotten when it
+  disconnects or goes quiet for two minutes.
 
-The phone remote works only when you choose Connect to TV, only with a TV you name by its
-address on your home network, and only while both apps are open; closing the phone app ends
-it, and it never reconnects by itself. The TV listens for phones only while its Settings →
-Phone Remote is on and the TV app is open, and answers only phones that paired with the code it
-shows. A phone kept with "Remember this phone" connects again without a code; any other phone
-is forgotten when it disconnects or goes quiet for two minutes. Neither side searches the
-network or announces itself.
-
-Radio Mix is worked out on the phone. The current mix, its songs, and your Radio Mix likes and
-dislikes are kept in the app's private storage (never the shared `LuxTunes` folder), and are
-never sent. Only saved mixes go to LuxTunes at a sync: their names, what they start from, and
-Discover.
+Radio Mix is worked out on the phone. The current mix, its songs, and your likes and dislikes
+stay in the app's private storage. Only saved mixes go to LuxTunes at a sync: their names,
+what they start from, and Discover.
 
 ## Credits
 

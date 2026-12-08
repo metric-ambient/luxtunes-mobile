@@ -46,30 +46,30 @@ fun PlaybackSettingsScreen(nav: NavHostController) {
         ScreenTitle(nav, "Playback")
         Heading("Playing")
         ToggleRow(
-            "Autoplay", "Play the next song when one ends. Off: stop after every song.", s.autoplay,
+            "Autoplay", "Plays the next song when one ends.", s.autoplay,
         ) { on -> prefs.update { it.copy(autoplay = on) } }
         ToggleRow(
             "Launch Now Playing View",
-            "Starting a song opens Now Playing. Off: you stay where you are and the bar at the bottom shows the song.",
+            "Starting a song opens Now Playing.",
             s.launchNowPlaying,
         ) { on -> prefs.update { it.copy(launchNowPlaying = on) } }
         HorizontalDivider(color = Lux.panel)
 
         Heading("Calls and Other Apps")
-        ToggleRow("Pause on Phone Call", "Pause when a call comes in or you make one.", s.pauseOnCall) { on ->
+        ToggleRow("Pause on Phone Call", "Pauses during phone calls.", s.pauseOnCall) { on ->
             prefs.update { it.copy(pauseOnCall = on) }
         }
-        ToggleRow("Resume on Phone Call", "Carry on playing when the call ends.", s.resumeAfterCall) { on ->
+        ToggleRow("Resume on Phone Call", "Carries on playing when the call ends.", s.resumeAfterCall) { on ->
             prefs.update { it.copy(resumeAfterCall = on) }
         }
         ToggleRow(
             "Pause on Focus Lost",
-            "Pause when another app plays sound (a video, a voice message), and carry on after a short one.",
+            "Pauses while another app plays sound.",
             s.pauseOnFocusLoss,
         ) { on -> prefs.update { it.copy(pauseOnFocusLoss = on) } }
         ToggleRow(
             "Ignore Other Apps",
-            "Keep playing whatever other apps do (calls still follow the settings above).",
+            "Keeps playing whatever other apps do. Calls follow the settings above.",
             s.ignoreOtherApps,
         ) { on -> prefs.update { it.copy(ignoreOtherApps = on) } }
         HorizontalDivider(color = Lux.panel)
@@ -77,13 +77,12 @@ fun PlaybackSettingsScreen(nav: NavHostController) {
         Heading("Headset Buttons")
         ToggleRow(
             "Obey Headset Commands",
-            "Play, pause, and skip with the buttons on headphones, earbuds, and Bluetooth devices.",
+            "Play, pause, and skip with headphone and Bluetooth buttons.",
             s.obeyHeadset,
         ) { on -> prefs.update { it.copy(obeyHeadset = on) } }
         ToggleRow(
             "High Priority Mode",
-            "Ask Android to send headset buttons to LuxTunes even when it is not playing: " +
-                "pressing play picks up where you left off.",
+            "Headset buttons reach LuxTunes even when it is not playing.",
             s.highPriority,
         ) { on -> prefs.update { it.copy(highPriority = on) } }
         HorizontalDivider(color = Lux.panel)
@@ -91,7 +90,7 @@ fun PlaybackSettingsScreen(nav: NavHostController) {
         Heading("Wired Headphones")
         ToggleRow(
             "Begin Play on Connect",
-            "Start playing when headphones are plugged in.",
+            "Starts playing when headphones are plugged in.",
             s.playOnWired,
         ) { on -> prefs.update { it.copy(playOnWired = on) } }
         HorizontalDivider(color = Lux.panel)
@@ -99,19 +98,14 @@ fun PlaybackSettingsScreen(nav: NavHostController) {
         Heading("Bluetooth")
         ToggleRow(
             "Begin Play on Bluetooth Connect",
-            "Start playing when Bluetooth headphones, a speaker, or a car connects.",
+            "Starts playing when Bluetooth headphones, a speaker, or a car connects.",
             s.playOnBluetooth,
         ) { on -> prefs.update { it.copy(playOnBluetooth = on) } }
         ToggleRow(
             "Block Receiver Auto Play",
-            "Ignore the \"play\" a car or speaker sends by itself just after it connects.",
+            "Ignores the \"play\" a car or speaker sends by itself when it connects.",
             s.blockReceiverPlay,
         ) { on -> prefs.update { it.copy(blockReceiverPlay = on) } }
-        Text(
-            "Connecting only starts music while LuxTunes is running (open, or in the background). " +
-                "Android does not let apps wake up just because headphones were connected.",
-            color = Lux.dim, fontSize = 14.sp, modifier = Modifier.padding(16.dp),
-        )
     }
 }
 
@@ -185,7 +179,8 @@ private val HELP: List<Pair<String, String>> = listOf(
         "Podcast Settings can remove old episodes: unplayed ones after some days, and played ones " +
         "after some days. Both are off at first. An episode you're partway through always stays. " +
         "They're the same settings as in LuxTunes on your computer. Find them on the Podcasts tab " +
-        "(Settings), or in Settings → Library & Sync.\n\n" +
+        "(Settings), or in Settings → Library & Sync. Removed episodes stay listed in All Episodes, " +
+        "where you can download them again.\n\n" +
         "The app only goes online when you tap, and it asks first, every time. Downloads keep going " +
         "with the screen off. The bar above the floating player shows them, with Cancel.\n\n" +
         "New episodes and subscriptions go to LuxTunes on your computer at the next sync. Podcasts " +
@@ -333,7 +328,9 @@ private val HELP: List<Pair<String, String>> = listOf(
         "afterwards, or ignore other apps) is in Settings → Playback → Calls and Other Apps.",
     "Making it look your way" to
         "Settings → Appearance: choose Dark, Material, or Light, and your own background, accent, and " +
-        "text colors. Auto Accent takes the accent from the album art. Further down: no album " +
+        "text colors. Auto Accent takes the accent from the album art (the song playing, or the " +
+        "album or artist on screen); when the art has no color that stands out, your own accent " +
+        "is used. Further down: no album " +
         "art, highlighting timed lyrics, and Hide Ratings (no stars in Now Playing).\n\n" +
         "Settings → Tabs & Browsing: choose which tabs show and what a tap does. In the overview, " +
         "long-press a tab at the bottom and drag it where you want it (hold it near an edge to " +
@@ -347,7 +344,11 @@ private val HELP: List<Pair<String, String>> = listOf(
         "While it runs, the moon shows the time left. Tap it to change the time or turn it off.",
     "Headphones and Bluetooth" to
         "Settings → Playback: use headset buttons, start playing when headphones or " +
-        "Bluetooth connect, and stop a car from starting music by itself.",
+        "Bluetooth connect, and stop a car from starting music by itself.\n\n" +
+        "Connecting starts music only while LuxTunes is running (open, or in the background): " +
+        "Android doesn't let apps start because headphones were connected.\n\n" +
+        "High Priority Mode sends headset buttons to LuxTunes even when it isn't playing, so " +
+        "pressing play picks up where you left off.",
     "Android Auto" to
         "With the phone connected to a car (or Android Auto on the phone), LuxTunes shows on the " +
         "car's screen with four tabs: Playlists, Artists, Albums, and Radio Mix. Pick a song in a " +

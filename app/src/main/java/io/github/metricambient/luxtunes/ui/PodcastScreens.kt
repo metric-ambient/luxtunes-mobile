@@ -399,8 +399,8 @@ fun PodcastDialogs() {
                         )
                         Spacer(Modifier.height(12.dp))
                         Text(
-                            "Paste the podcast's feed address (its RSS link, from the podcast's website). Subscribing " +
-                                "connects to the podcast's website, reads its list of episodes, and downloads the newest one." +
+                            "Paste the podcast's feed address (its RSS link). Subscribing connects to the " +
+                                "podcast's website and downloads the newest episode." +
                                 mobileNote +
                                 if (!keeps) "\n\nLuxTunes on your computer does not keep podcasts from the phone yet. Until it " +
                                     "does, a sync may remove episodes downloaded on the phone." else "",
@@ -523,9 +523,8 @@ fun PodcastSettingsScreen(nav: NavHostController) {
         DaysSetting("Remove played episodes", s.playedDays, 7) { repo.setPodcastSettings(s.unplayedDays, it) }
         HorizontalDivider(color = Lux.panel)
         Text(
-            "Unplayed episodes count from when they were downloaded, played ones (played to the end) from " +
-                "when they were last played. An episode you are partway through stays. Removed episodes are " +
-                "still listed in the podcast's episodes, where you can download them again.",
+            "Unplayed episodes count from when they were downloaded, played ones from when they were last " +
+                "played. Episodes you are partway through stay.",
             color = Lux.dim, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
         )
         if (!s.computerKeeps) Text(
