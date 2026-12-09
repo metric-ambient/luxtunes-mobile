@@ -194,10 +194,11 @@ private val HELP: List<Pair<String, String>> = listOf(
         "Sponsor segments: LuxTunes on your computer finds ads in podcast episodes (chapters named as " +
         "ads, and audio that repeats across episodes, like a pre-recorded ad), and playing jumps " +
         "over them, with a short message. They're shaded on the position bar. If you drag into " +
-        "one, it plays. The phone looks through episodes downloaded on it itself, while it's " +
-        "charging, and tells LuxTunes what it found. While it works, a bar above the floating player " +
-        "shows how far it is; Stop ends it for now, and it carries on later. Settings → Playback → Skip sponsored podcast " +
-        "segments turns this off.\n\n" +
+        "one, it plays. The phone looks through episodes downloaded on it itself, right after each " +
+        "download (when the battery isn't low), and tells LuxTunes what it found. While it works, a bar " +
+        "above the floating player shows how far it is; Stop ends it for now, and it carries on later. " +
+        "Settings → Playback → Skip sponsored podcast segments turns skipping and looking off. Ads " +
+        "already found are kept, and turning it back on looks through the episodes still waiting.\n\n" +
         "The app only goes online when you tap, and it asks first, every time. Downloads keep going " +
         "with the screen off. The bar above the floating player shows them, with Cancel.\n\n" +
         "New episodes and subscriptions go to LuxTunes on your computer at the next sync. Podcasts " +

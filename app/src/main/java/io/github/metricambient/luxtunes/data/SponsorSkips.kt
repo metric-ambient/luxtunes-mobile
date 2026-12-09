@@ -64,20 +64,19 @@ object SponsorSkips {
         }.getOrDefault(emptyList())
     }
 
-    /** The rules' version to use on the phone, once LuxTunes has said which (null: wait). */
-    fun rulesVersion(): Int? = synchronized(lock) { version }
-
-    /** Whether this episode still needs looking through on the phone. */
+    /** Whether this episode still needs looking through on the phone (no result yet from either side). */
     fun needsLook(id: String): Boolean = synchronized(lock) {
         val key = id.uppercase()
-        version == SponsorFinder.VERSION && key !in computer && key !in mine
+        key !in computer && mine[key]?.version != SponsorFinder.VERSION
     }
 
-    /** The phone looked through an episode: its segments (maybe none), sent to LuxTunes once. */
+    /**
+     * The phone looked through an episode: its segments (maybe none). Sent to LuxTunes once,
+     * when LuxTunes takes the phone's results and uses the same rules' version.
+     */
     fun putMine(id: String, segments: List<SkipSegment>) {
         synchronized(lock) {
-            val v = version ?: return
-            mine[id.uppercase()] = Mine(v, segments, PlaylistEdit.NEW)
+            mine[id.uppercase()] = Mine(SponsorFinder.VERSION, segments, PlaylistEdit.NEW)
             write()
         }
         _changed.value++
@@ -133,8 +132,8 @@ object SponsorSkips {
 
     /** The phone's results LuxTunes has not had yet, as changes.json entries, with their IDs. */
     fun pending(): Pair<List<String>, Set<String>> = synchronized(lock) {
-        if (version == null) return emptyList<String>() to emptySet()
-        val waiting = mine.filterValues { it.state != PlaylistEdit.DELIVERED }.toSortedMap()
+        val v = version ?: return emptyList<String>() to emptySet()
+        val waiting = mine.filterValues { it.state != PlaylistEdit.DELIVERED && it.version == v }.toSortedMap()
         waiting.map { (id, m) ->
             JSONObject().put("id", id).put("version", m.version).put("segments", JSONArray(m.segments.map { s ->
                 JSONObject().put("start_ms", s.startMs).put("end_ms", s.endMs).put("source", s.source)

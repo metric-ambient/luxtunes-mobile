@@ -671,7 +671,7 @@ fun SyncBar(onOpen: (String) -> Unit, modifier: Modifier = Modifier) {
     }
     val p = podcast
     if (p == null) {
-        // Looking through podcast episodes for sponsor segments (while charging): Stop ends it for now.
+        // Looking through podcast episodes for sponsor segments: Stop ends it for now.
         val s = scan ?: return
         FloatingBar(s.text, if (s.total > 0) (s.done.toFloat() / s.total).coerceIn(0f, 1f) else null, modifier,
             onClick = null, onCancel = { SponsorScan.stop() }, cancelLabel = "Stop")

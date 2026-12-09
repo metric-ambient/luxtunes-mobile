@@ -46,6 +46,7 @@ class LuxTunesApp : Application(), ImageLoaderFactory {
         io.github.metricambient.luxtunes.data.SponsorSkips.attach(this)
         repository = Repository(this, prefs, mixes)
         Podcasts.attach(this, repository)   // reads the subscriptions; goes online only on a tap
+        io.github.metricambient.luxtunes.data.SponsorScan.watch(this)   // follows Skip Sponsored
         player = PlayerConnection(this)
         radio = RadioStore(this, repository, mixes)
         prefs.current.let { Lux.use(LuxPalette(it.themeStyle, it.colors, it.autoAccent)) }

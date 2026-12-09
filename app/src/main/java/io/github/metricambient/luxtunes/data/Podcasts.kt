@@ -662,7 +662,7 @@ object Podcasts {
         r.db.savePhoneEpisodes(feed.url, listOf(e))
         r.db.setEpisodeTrack(feed.url, e.guid, id)
         r.addDownloaded(row)
-        appContext?.let { SponsorScanJob.schedule(it) }      // looked through for sponsor segments while charging
+        appContext?.let { SponsorScan.downloaded(it) }      // looked through for sponsor segments right away
         markFresh(feed.url, id)
         reload()
     }

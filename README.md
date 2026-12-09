@@ -95,9 +95,9 @@ the phone, and its own library does not change.
   (the same settings as in LuxTunes). Always a tap and a question first, over https:// only.
   Episodes download one after another, each with its own button to cancel, and new ones get a
   dot when you open the podcast. Subscriptions and episodes go to LuxTunes at the next sync.
-- Skips sponsor segments in podcasts: the ones LuxTunes finds, and, while the phone is
-  charging, ones it finds itself in episodes downloaded on the phone (sent to LuxTunes at the
-  next sync). Settings → Playback turns it off.
+- Skips sponsor segments in podcasts: the ones LuxTunes finds, and ones the phone finds itself
+  in episodes downloaded on it, right after each download when the battery isn't low (sent to
+  LuxTunes at the next sync). Settings → Playback turns skipping and looking off.
 - Add Folder to Library moves (or copies) songs already on the phone into the library;
   they go to LuxTunes at the next sync (LuxTunes 0.8.2 or newer).
 - Picks up where you left off: the play queue, the song, and the position. Podcasts and

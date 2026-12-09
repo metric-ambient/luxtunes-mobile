@@ -195,8 +195,8 @@ class Repository(private val context: Context, private val prefs: Prefs, private
             removeOldEpisodes(folder)               // Podcast Settings, for the phone's own downloads
             writeChangesFileSafely(folder)
             publish(folder, null)
-            // Podcast episodes LuxTunes has not looked through for sponsor segments: next time the phone charges.
-            if (SponsorSkips.rulesVersion() != null) SponsorScanJob.schedule(context)
+            // Podcast episodes nobody has looked through for sponsor segments yet.
+            SponsorScanJob.schedule(context)
             // Wi-Fi sync: the phone's pairing file, and what the last USB sync said about the computer.
             try {
                 WifiSync.afterRefresh(context, folder, synced = db.meta("imported_stamp") != stamp)

@@ -15,7 +15,10 @@ import io.github.metricambient.luxtunes.LuxTunesApp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -31,9 +34,9 @@ import kotlin.coroutines.coroutineContext
 
 /**
  * Looks through podcast episodes on the phone that LuxTunes has not looked through yet, for
- * sponsor segments ([SponsorFinder]), while the phone is charging. Each episode's result is
- * kept as soon as it is done, and fingerprints are kept in the cache, so stopping and starting
- * again carries on where it was.
+ * sponsor segments ([SponsorFinder]), whenever the battery is not low and Skip Sponsored is on.
+ * Each episode's result is kept as soon as it is done, and fingerprints are kept in the cache,
+ * so stopping and starting again carries on where it was.
  */
 class SponsorScanJob : JobService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -60,14 +63,22 @@ class SponsorScanJob : JobService() {
     companion object {
         private const val ID = 7201
 
-        /** Look through new episodes when the phone is next charging (no need if none wait). */
+        /** Look through episodes without a result as soon as the battery is not low (only with Skip Sponsored on). */
         fun schedule(context: Context) {
+            val app = context.applicationContext as? LuxTunesApp ?: return
+            if (!app.prefs.current.skipSponsors) return
+            // Scheduling again would stop a look under way: it goes round once more instead.
+            if (SponsorScan.lookAgain()) return
             val jobs = context.getSystemService(JobScheduler::class.java) ?: return
             val info = JobInfo.Builder(ID, ComponentName(context, SponsorScanJob::class.java))
-                .setRequiresCharging(true)
                 .setRequiresBatteryNotLow(true)
                 .build()
             runCatching { jobs.schedule(info) }
+        }
+
+        /** Skip Sponsored was turned off: no more looking through, and any look under way ends. */
+        fun cancel(context: Context) {
+            runCatching { context.getSystemService(JobScheduler::class.java)?.cancel(ID) }
         }
     }
 }
@@ -93,28 +104,72 @@ object SponsorScan {
         stoppedAt = android.os.SystemClock.elapsedRealtime()
     }
 
-    private suspend fun going(): Boolean = coroutineContext.isActive && !stopping
+    /** Skip Sponsored on or off (from [watch]). */
+    @Volatile private var on = true
+
+    private suspend fun going(): Boolean = coroutineContext.isActive && !stopping && on
+
+    /**
+     * Follows Settings → Playback → Skip Sponsored: off ends any look under way and starts no
+     * more (results already found stay); on looks through every episode without a result.
+     */
+    fun watch(app: LuxTunesApp) {
+        MainScope().launch {
+            app.prefs.settings.map { it.skipSponsors }.distinctUntilChanged().collect { skip ->
+                on = skip
+                if (skip) {
+                    stoppedAt = 0L
+                    SponsorScanJob.schedule(app)
+                } else {
+                    SponsorScanJob.cancel(app)
+                }
+            }
+        }
+    }
+
+    /** An episode was downloaded on the phone: look through it now, even after a Stop. */
+    fun downloaded(context: Context) {
+        stoppedAt = 0L
+        SponsorScanJob.schedule(context)
+    }
 
     /** Whether there is anything to look through now. */
     fun waiting(app: LuxTunesApp): Boolean =
-        SponsorSkips.rulesVersion() == SponsorFinder.VERSION &&
-            app.repository.state.value.allTracks.any { it.mediaKind == "podcast" && SponsorSkips.needsLook(it.id) }
+        on && app.repository.state.value.allTracks.any { it.mediaKind == "podcast" && SponsorSkips.needsLook(it.id) }
 
     /** Looks through what waits. True when all is done (or nothing can be done now, or it was stopped). */
     suspend fun run(app: LuxTunesApp): Boolean {
+        if (!on || !app.prefs.current.skipSponsors) return true
         if (stoppedAt != 0L && android.os.SystemClock.elapsedRealtime() - stoppedAt < 3_600_000L) return true
         stopping = false
+        running = true
         try {
-            return work(app) || stopping
+            do {
+                again = false
+                if (!work(app)) return stopping || !on
+            } while (again && going())
+            return true
         } finally {
+            running = false
             _progress.value = null
         }
+    }
+
+    /** A look is under way, and new episodes may have come since it started. */
+    @Volatile private var running = false
+    @Volatile private var again = false
+
+    /** If a look is under way: it goes round once more when done (true). */
+    fun lookAgain(): Boolean {
+        if (!running) return false
+        again = true
+        return true
     }
 
     private suspend fun work(app: LuxTunesApp): Boolean {
         val repo = app.repository
         val library = repo.state.value
-        if (!library.loaded || SponsorSkips.rulesVersion() != SponsorFinder.VERSION) return true
+        if (!library.loaded) return true
         val podcasts = library.allTracks.filter { it.mediaKind == "podcast" && repo.fileOf(it)?.isFile == true }
         val targets = podcasts.filter { SponsorSkips.needsLook(it.id) }
         if (targets.isEmpty()) return true
