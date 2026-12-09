@@ -53,6 +53,11 @@ fun PlaybackSettingsScreen(nav: NavHostController) {
             "Starting a song opens Now Playing.",
             s.launchNowPlaying,
         ) { on -> prefs.update { it.copy(launchNowPlaying = on) } }
+        ToggleRow(
+            "Skip sponsored podcast segments",
+            "Jumps over ads that LuxTunes or this phone found in podcast episodes.",
+            s.skipSponsors,
+        ) { on -> prefs.update { it.copy(skipSponsors = on) } }
         HorizontalDivider(color = Lux.panel)
 
         Heading("Calls and Other Apps")
@@ -161,14 +166,19 @@ private val HELP: List<Pair<String, String>> = listOf(
         "it turns into Cancel.\n" +
         "• Settings: Podcast Settings (below).\n\n" +
         "A number in a circle before a podcast's name is how many episodes were downloaded on the phone " +
-        "since you last opened it. Opening it clears the number.\n\n" +
+        "since you last opened it. Opening the podcast clears the number, and its new episodes get a " +
+        "dot until you go to another screen. Playing a new episode takes its dot away.\n\n" +
+        "Long-press a podcast (or use its ⋮ menu) for Copy RSS Link, Download All, and Unsubscribe….\n\n" +
         "Open a podcast to see its episodes. Beside All Episodes, Refresh gets the new episodes of " +
         "just that podcast.\n\n" +
         "Tap All Episodes to see every episode it offers, newest first:\n" +
-        "• The download button beside an episode gets it. Tap an episode to read about it.\n" +
+        "• The round button in front of an episode downloads it. Tap as many as you like: each waits " +
+        "its turn (an empty ring), then downloads (a spinning ring). Tap a ring to cancel just that " +
+        "episode; Cancel stops them all. Episodes already on the phone have no button. Tap an " +
+        "episode to read about it.\n" +
         "• Download All gets every episode that isn't on the phone yet. It works on Wi-Fi only, " +
         "and says first how much space they take.\n" +
-        "• Unsubscribe stops getting new episodes. The ones you have stay.\n" +
+        "• Unsubscribe… stops getting new episodes, after asking. The ones you have stay.\n" +
         "Played episodes have a check, and their names are greyed. One you're partway through " +
         "shows how far in you are, at the right end of its second line.\n\n" +
         "An episode never downloads twice. If LuxTunes on your computer already put it on the " +
@@ -181,6 +191,13 @@ private val HELP: List<Pair<String, String>> = listOf(
         "They're the same settings as in LuxTunes on your computer. Find them on the Podcasts tab " +
         "(Settings), or in Settings → Library & Sync. Removed episodes stay listed in All Episodes, " +
         "where you can download them again.\n\n" +
+        "Sponsor segments: LuxTunes on your computer finds ads in podcast episodes (chapters named as " +
+        "ads, and audio that repeats across episodes, like a pre-recorded ad), and playing jumps " +
+        "over them, with a short message. They're shaded on the position bar. If you drag into " +
+        "one, it plays. The phone looks through episodes downloaded on it itself, while it's " +
+        "charging, and tells LuxTunes what it found. While it works, a bar above the floating player " +
+        "shows how far it is; Stop ends it for now, and it carries on later. Settings → Playback → Skip sponsored podcast " +
+        "segments turns this off.\n\n" +
         "The app only goes online when you tap, and it asks first, every time. Downloads keep going " +
         "with the screen off. The bar above the floating player shows them, with Cancel.\n\n" +
         "New episodes and subscriptions go to LuxTunes on your computer at the next sync. Podcasts " +

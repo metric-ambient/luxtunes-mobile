@@ -241,7 +241,8 @@ private fun MainScreens() {
         // The floating sync bar (a Wi-Fi sync running, or just done) sits above the floating player.
         val syncing by WifiSync.banner.collectAsState()
         val podcasts by Podcasts.bar.collectAsState()
-        val barShown = (syncing != null || podcasts != null) && route != Routes.NOW && route != Routes.VIDEO
+        val scanning by io.github.metricambient.luxtunes.data.SponsorScan.progress.collectAsState()
+        val barShown = (syncing != null || podcasts != null || scanning != null) && route != Routes.NOW && route != Routes.VIDEO
         val space = (if (showMini && wantMini) 80.dp else 0.dp) + (if (barShown) SYNC_BAR + 8.dp else 0.dp)
         CompositionLocalProvider(LocalMiniSpace provides space) {
             NavHost(

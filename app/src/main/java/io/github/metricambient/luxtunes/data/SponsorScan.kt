@@ -1,0 +1,406 @@
+package io.github.metricambient.luxtunes.data
+
+import android.app.job.JobInfo
+import android.app.job.JobParameters
+import android.app.job.JobScheduler
+import android.app.job.JobService
+import android.content.ComponentName
+import android.content.Context
+import android.media.AudioFormat
+import android.media.MediaCodec
+import android.media.MediaExtractor
+import android.media.MediaFormat
+import android.util.Log
+import io.github.metricambient.luxtunes.LuxTunesApp
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import java.io.DataInputStream
+import java.io.DataOutputStream
+import java.io.File
+import java.io.RandomAccessFile
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import kotlin.coroutines.coroutineContext
+
+/**
+ * Looks through podcast episodes on the phone that LuxTunes has not looked through yet, for
+ * sponsor segments ([SponsorFinder]), while the phone is charging. Each episode's result is
+ * kept as soon as it is done, and fingerprints are kept in the cache, so stopping and starting
+ * again carries on where it was.
+ */
+class SponsorScanJob : JobService() {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private var job: Job? = null
+
+    override fun onStartJob(params: JobParameters): Boolean {
+        job = scope.launch {
+            val done = try {
+                SponsorScan.run(applicationContext as LuxTunesApp)
+            } catch (e: Exception) {
+                Log.w("SponsorScan", "looking through episodes stopped", e)
+                true
+            }
+            jobFinished(params, !done)
+        }
+        return true
+    }
+
+    override fun onStopJob(params: JobParameters): Boolean {
+        job?.cancel()
+        return true             // to be run again later, from where it stopped
+    }
+
+    companion object {
+        private const val ID = 7201
+
+        /** Look through new episodes when the phone is next charging (no need if none wait). */
+        fun schedule(context: Context) {
+            val jobs = context.getSystemService(JobScheduler::class.java) ?: return
+            val info = JobInfo.Builder(ID, ComponentName(context, SponsorScanJob::class.java))
+                .setRequiresCharging(true)
+                .setRequiresBatteryNotLow(true)
+                .build()
+            runCatching { jobs.schedule(info) }
+        }
+    }
+}
+
+object SponsorScan {
+    private const val TAG = "SponsorScan"
+    private const val COMPARED = 80            // the newest podcast episodes compared with each other
+
+    /** How far it is: steps done of all (reading episodes, then looking through the new ones), and what it is doing. */
+    data class Progress(val done: Int, val total: Int, val text: String)
+
+    private val _progress = MutableStateFlow<Progress?>(null)
+
+    /** While it runs: how far it is (for the bar above the floating player). */
+    val progress: StateFlow<Progress?> = _progress.asStateFlow()
+
+    /** Stop asked for (from the bar): it ends now, and waits an hour before it starts again. */
+    @Volatile private var stopping = false
+    @Volatile private var stoppedAt = 0L
+
+    fun stop() {
+        stopping = true
+        stoppedAt = android.os.SystemClock.elapsedRealtime()
+    }
+
+    private suspend fun going(): Boolean = coroutineContext.isActive && !stopping
+
+    /** Whether there is anything to look through now. */
+    fun waiting(app: LuxTunesApp): Boolean =
+        SponsorSkips.rulesVersion() == SponsorFinder.VERSION &&
+            app.repository.state.value.allTracks.any { it.mediaKind == "podcast" && SponsorSkips.needsLook(it.id) }
+
+    /** Looks through what waits. True when all is done (or nothing can be done now, or it was stopped). */
+    suspend fun run(app: LuxTunesApp): Boolean {
+        if (stoppedAt != 0L && android.os.SystemClock.elapsedRealtime() - stoppedAt < 3_600_000L) return true
+        stopping = false
+        try {
+            return work(app) || stopping
+        } finally {
+            _progress.value = null
+        }
+    }
+
+    private suspend fun work(app: LuxTunesApp): Boolean {
+        val repo = app.repository
+        val library = repo.state.value
+        if (!library.loaded || SponsorSkips.rulesVersion() != SponsorFinder.VERSION) return true
+        val podcasts = library.allTracks.filter { it.mediaKind == "podcast" && repo.fileOf(it)?.isFile == true }
+        val targets = podcasts.filter { SponsorSkips.needsLook(it.id) }
+        if (targets.isEmpty()) return true
+        fun dateOf(t: Track) = (t.raw["release_date"] as? String) ?: (t.raw["date_added"] as? String) ?: ""
+        val newest = podcasts.sortedByDescending { dateOf(it) }.take(COMPARED)
+        val compared = (newest + targets).distinctBy { it.id }.take(255)
+        val cache = File(app.cacheDir, "podcast-prints").apply { mkdirs() }
+        val episodes = ArrayList<SponsorFinder.Episode>()
+        val steps = compared.size + targets.size
+        for ((i, t) in compared.withIndex()) {
+            if (!going()) return false
+            _progress.value = Progress(i, steps, "Getting ready to look for sponsor segments (${i + 1} of ${compared.size})")
+            val file = repo.fileOf(t) ?: continue
+            val prints = printsOf(t, file, cache) ?: if (!going()) return false else IntArray(0)
+            episodes += SponsorFinder.Episode(t.id, t.albumKey, prints)
+        }
+        val index = SponsorFinder.Index(episodes)
+        for ((i, t) in targets.withIndex()) {
+            if (!going()) return false
+            _progress.value = Progress(compared.size + i, steps,
+                "Looking for sponsor segments: ${i + 1} of ${targets.size}, ${t.displayName}")
+            val at = episodes.indexOfFirst { it.id == t.id }
+            if (at < 0) continue
+            val file = repo.fileOf(t) ?: continue
+            val ctx = coroutineContext
+            val repeats = SponsorFinder.repeatSegments(at, episodes, index) { !ctx.isActive || stopping } ?: return false
+            val chapters = SponsorFinder.chapterSegments(Chapters.read(file, t.totalTime))
+            SponsorSkips.putMine(t.id, SponsorFinder.join(chapters + repeats))
+            repo.podcastsChanged()                 // into changes.json
+        }
+        return true
+    }
+
+    /** An episode's fingerprints: from the cache, else worked out (and kept). Null if stopped. */
+    private suspend fun printsOf(t: Track, file: File, cache: File): IntArray? {
+        val kept = File(cache, "${t.id.uppercase()}-${file.length()}-v${SponsorFinder.VERSION}.bin")
+        if (kept.isFile) runCatching {
+            DataInputStream(kept.inputStream().buffered()).use { input ->
+                val n = input.readInt()
+                return IntArray(n) { input.readInt() }
+            }
+        }
+        val prints = try {
+            decode(file) ?: return null
+        } catch (e: Exception) {
+            Log.i(TAG, "could not read ${file.name}: $e")
+            IntArray(0)
+        }
+        runCatching {
+            val part = File(kept.path + ".part")
+            DataOutputStream(part.outputStream().buffered()).use { out ->
+                out.writeInt(prints.size)
+                for (v in prints) out.writeInt(v)
+            }
+            part.renameTo(kept)
+        }
+        return prints
+    }
+
+    /** The episode's audio, mono at 8000 Hz, fingerprinted as it is decoded. Null if stopped. */
+    private suspend fun decode(file: File): IntArray? {
+        val extractor = MediaExtractor()
+        var codec: MediaCodec? = null
+        try {
+            extractor.setDataSource(file.path)
+            val track = (0 until extractor.trackCount).firstOrNull {
+                extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true
+            } ?: return IntArray(0)
+            extractor.selectTrack(track)
+            val format = extractor.getTrackFormat(track)
+            val c = MediaCodec.createDecoderByType(format.getString(MediaFormat.KEY_MIME)!!)
+            codec = c
+            c.configure(format, null, null, 0)
+            c.start()
+            val printer = SponsorFinder.Fingerprinter()
+            var rate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+            var channels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+            var float = false
+            val down = Downsampler { rate }
+            val info = MediaCodec.BufferInfo()
+            var inputDone = false
+            var outputDone = false
+            var steps = 0
+            while (!outputDone) {
+                if (++steps % 64 == 0 && !going()) return null
+                if (!inputDone) {
+                    val i = c.dequeueInputBuffer(10_000)
+                    if (i >= 0) {
+                        val buffer = c.getInputBuffer(i)!!
+                        val n = extractor.readSampleData(buffer, 0)
+                        if (n < 0) {
+                            c.queueInputBuffer(i, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                            inputDone = true
+                        } else {
+                            c.queueInputBuffer(i, 0, n, extractor.sampleTime, 0)
+                            extractor.advance()
+                        }
+                    }
+                }
+                val o = c.dequeueOutputBuffer(info, 10_000)
+                when {
+                    o == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                        val f = c.outputFormat
+                        rate = f.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+                        channels = f.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+                        float = f.containsKey(MediaFormat.KEY_PCM_ENCODING) &&
+                            f.getInteger(MediaFormat.KEY_PCM_ENCODING) == AudioFormat.ENCODING_PCM_FLOAT
+                    }
+                    o >= 0 -> {
+                        val buffer = c.getOutputBuffer(o)!!.order(ByteOrder.nativeOrder())
+                        buffer.position(info.offset)
+                        buffer.limit(info.offset + info.size)
+                        down.add(buffer, channels.coerceAtLeast(1), float, printer)
+                        c.releaseOutputBuffer(o, false)
+                        if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) outputDone = true
+                    }
+                }
+            }
+            down.flush(printer)
+            return printer.result()
+        } finally {
+            runCatching { codec?.stop() }
+            runCatching { codec?.release() }
+            extractor.release()
+        }
+    }
+
+    /** Mono at 8000 Hz from decoded audio: each output sample the average of the input it covers. */
+    private class Downsampler(val rate: () -> Int) {
+        private var sum = 0.0
+        private var count = 0
+        private var position = 0.0             // input samples since the last output, in output steps
+        private val out = FloatArray(4096)
+        private var n = 0
+
+        fun add(buffer: ByteBuffer, channels: Int, float: Boolean, printer: SponsorFinder.Fingerprinter) {
+            val step = SponsorFinder.RATE.toDouble() / rate()
+            while (buffer.remaining() >= channels * (if (float) 4 else 2)) {
+                var mono = 0.0
+                for (ch in 0 until channels) mono += if (float) buffer.float.toDouble() else buffer.short / 32768.0
+                sum += mono / channels
+                count++
+                position += step
+                if (position >= 1.0) {
+                    position -= 1.0
+                    out[n++] = (sum / count).toFloat()
+                    sum = 0.0
+                    count = 0
+                    if (n == out.size) { printer.add(out, n); n = 0 }
+                }
+            }
+        }
+
+        fun flush(printer: SponsorFinder.Fingerprinter) {
+            if (n > 0) printer.add(out, n)
+            n = 0
+        }
+    }
+}
+
+/** An episode's chapters: ID3 `CHAP` frames in an MP3, or the chapter list (`chpl`) in an M4A or M4B. */
+object Chapters {
+    fun read(file: File, lengthMs: Long): List<SponsorFinder.Chapter> = runCatching {
+        RandomAccessFile(file, "r").use { f ->
+            val head = ByteArray(10)
+            if (f.length() < 10) return emptyList()
+            f.readFully(head)
+            when {
+                head[0] == 'I'.code.toByte() && head[1] == 'D'.code.toByte() && head[2] == '3'.code.toByte() -> id3(f, head)
+                String(head, 4, 4, Charsets.ISO_8859_1) == "ftyp" -> mp4(f, lengthMs)
+                else -> emptyList()
+            }
+        }
+    }.getOrDefault(emptyList())
+
+    private fun syncsafe(b: ByteArray, at: Int) =
+        (b[at].toInt() and 0x7F shl 21) or (b[at + 1].toInt() and 0x7F shl 14) or (b[at + 2].toInt() and 0x7F shl 7) or (b[at + 3].toInt() and 0x7F)
+
+    private fun int32(b: ByteArray, at: Int) =
+        (b[at].toInt() and 0xFF shl 24) or (b[at + 1].toInt() and 0xFF shl 16) or (b[at + 2].toInt() and 0xFF shl 8) or (b[at + 3].toInt() and 0xFF)
+
+    private fun id3(f: RandomAccessFile, head: ByteArray): List<SponsorFinder.Chapter> {
+        val major = head[3].toInt()
+        if (major != 3 && major != 4) return emptyList()
+        val size = syncsafe(head, 6)
+        if (size <= 0 || size > 32 shl 20) return emptyList()
+        val tag = ByteArray(size)
+        f.readFully(tag)
+        var at = 0
+        if (head[5].toInt() and 0x40 != 0) {          // an extended header
+            at = if (major == 4) syncsafe(tag, 0) else int32(tag, 0) + 4
+        }
+        val out = ArrayList<SponsorFinder.Chapter>()
+        frames(tag, at, tag.size, major) { id, from, to ->
+            if (id == "CHAP") chapter(tag, from, to, major)?.let(out::add)
+        }
+        return out.sortedBy { it.startMs }
+    }
+
+    /** Each frame in tag[from, to): its ID and where its content is. */
+    private fun frames(tag: ByteArray, from: Int, to: Int, major: Int, each: (String, Int, Int) -> Unit) {
+        var at = from
+        while (at + 10 <= to) {
+            if (tag[at].toInt() == 0) break           // padding
+            val id = String(tag, at, 4, Charsets.ISO_8859_1)
+            val size = if (major == 4) syncsafe(tag, at + 4) else int32(tag, at + 4)
+            if (size < 0 || at + 10 + size > to) break
+            each(id, at + 10, at + 10 + size)
+            at += 10 + size
+        }
+    }
+
+    private fun chapter(tag: ByteArray, from: Int, to: Int, major: Int): SponsorFinder.Chapter? {
+        var at = from
+        while (at < to && tag[at].toInt() != 0) at++            // the element ID
+        at++
+        if (at + 16 > to) return null
+        val start = int32(tag, at).toLong() and 0xFFFFFFFFL
+        val end = int32(tag, at + 4).toLong() and 0xFFFFFFFFL
+        var title = ""
+        frames(tag, at + 16, to, major) { id, a, b -> if (id == "TIT2" && b > a) title = text(tag, a, b) }
+        return SponsorFinder.Chapter(start, end, title)
+    }
+
+    private fun text(tag: ByteArray, from: Int, to: Int): String {
+        val body = tag.copyOfRange(from + 1, to)
+        val s = when (tag[from].toInt()) {
+            1 -> String(body, Charsets.UTF_16)
+            2 -> String(body, Charsets.UTF_16BE)
+            3 -> String(body, Charsets.UTF_8)
+            else -> String(body, Charsets.ISO_8859_1)
+        }
+        return s.trimEnd('\u0000').trim()
+    }
+
+    /** moov → udta → chpl: start times in 100 ns, each chapter ending where the next starts (the last at the end). */
+    private fun mp4(f: RandomAccessFile, lengthMs: Long): List<SponsorFinder.Chapter> {
+        val moov = findAtom(f, 0, f.length(), "moov") ?: return emptyList()
+        val udta = findAtom(f, moov.first, moov.second, "udta") ?: return emptyList()
+        val chpl = findAtom(f, udta.first, udta.second, "chpl") ?: return emptyList()
+        val size = (chpl.second - chpl.first).toInt()
+        if (size < 5 || size > 1 shl 20) return emptyList()
+        val b = ByteArray(size)
+        f.seek(chpl.first)
+        f.readFully(b)
+        var at = 4
+        if (b[0].toInt() != 0) at += 4
+        val count = b[at++].toInt() and 0xFF
+        val starts = ArrayList<Pair<Long, String>>()
+        repeat(count) {
+            if (at + 9 > b.size) return@repeat
+            var t = 0L
+            for (k in 0 until 8) t = (t shl 8) or (b[at + k].toLong() and 0xFF)
+            at += 8
+            val len = b[at++].toInt() and 0xFF
+            if (at + len > b.size) return@repeat
+            starts += t / 10_000 to String(b, at, len, Charsets.UTF_8)
+            at += len
+        }
+        return starts.mapIndexed { i, (start, title) ->
+            SponsorFinder.Chapter(start, starts.getOrNull(i + 1)?.first ?: lengthMs, title)
+        }
+    }
+
+    /** The content range of the first atom of this type in [from, to). */
+    private fun findAtom(f: RandomAccessFile, from: Long, to: Long, type: String): Pair<Long, Long>? {
+        var at = from
+        val head = ByteArray(16)
+        while (at + 8 <= to) {
+            f.seek(at)
+            f.readFully(head, 0, 8)
+            var size = int32(head, 0).toLong() and 0xFFFFFFFFL
+            val name = String(head, 4, 4, Charsets.ISO_8859_1)
+            var content = at + 8
+            if (size == 1L) {
+                f.readFully(head, 8, 8)
+                size = 0L
+                for (k in 8 until 16) size = (size shl 8) or (head[k].toLong() and 0xFF)
+                content = at + 16
+            } else if (size == 0L) {
+                size = to - at
+            }
+            if (size < 8) return null
+            if (name == type) return content to minOf(at + size, to)
+            at += size
+        }
+        return null
+    }
+}

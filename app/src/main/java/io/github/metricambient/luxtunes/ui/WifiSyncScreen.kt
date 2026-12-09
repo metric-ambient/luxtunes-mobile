@@ -63,6 +63,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavHostController
 import io.github.metricambient.luxtunes.data.Podcasts
+import io.github.metricambient.luxtunes.data.SponsorScan
 import io.github.metricambient.luxtunes.data.WifiSync
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -656,6 +657,7 @@ val SYNC_BAR = 46.dp
 fun SyncBar(onOpen: (String) -> Unit, modifier: Modifier = Modifier) {
     val wifi by WifiSync.banner.collectAsState()
     val podcast by Podcasts.bar.collectAsState()
+    val scan by SponsorScan.progress.collectAsState()
     val w = wifi
     if (w != null) {
         val progress = when {
@@ -667,7 +669,14 @@ fun SyncBar(onOpen: (String) -> Unit, modifier: Modifier = Modifier) {
         FloatingBar(w.text, progress, modifier, onClick = { onOpen(Routes.wifiSync(w.fingerprint)) })
         return
     }
-    val p = podcast ?: return
+    val p = podcast
+    if (p == null) {
+        // Looking through podcast episodes for sponsor segments (while charging): Stop ends it for now.
+        val s = scan ?: return
+        FloatingBar(s.text, if (s.total > 0) (s.done.toFloat() / s.total).coerceIn(0f, 1f) else null, modifier,
+            onClick = null, onCancel = { SponsorScan.stop() }, cancelLabel = "Stop")
+        return
+    }
     FloatingBar(
         p.text, p.progress, modifier,
         onClick = p.feedUrl?.let { url -> { onOpen(Routes.podcast(url)) } },
@@ -677,7 +686,10 @@ fun SyncBar(onOpen: (String) -> Unit, modifier: Modifier = Modifier) {
 
 /** The floating bar itself: a line of text (and Cancel), and a progress bar (null: it moves by itself). */
 @Composable
-private fun FloatingBar(text: String, progress: Float?, modifier: Modifier, onClick: (() -> Unit)?, onCancel: (() -> Unit)? = null) {
+private fun FloatingBar(
+    text: String, progress: Float?, modifier: Modifier, onClick: (() -> Unit)?, onCancel: (() -> Unit)? = null,
+    cancelLabel: String = "Cancel",
+) {
     val shape = RoundedCornerShape(14.dp)
     Column(
         modifier
@@ -693,7 +705,7 @@ private fun FloatingBar(text: String, progress: Float?, modifier: Modifier, onCl
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(text, color = Lux.text, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             if (onCancel != null) Text(
-                "Cancel", color = Lux.accent, fontSize = 13.sp, fontWeight = FontWeight.Medium,
+                cancelLabel, color = Lux.accent, fontSize = 13.sp, fontWeight = FontWeight.Medium,
                 modifier = Modifier.clickable(onClick = onCancel).padding(start = 12.dp),
             )
         }
