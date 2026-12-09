@@ -440,7 +440,8 @@ fun HelpScreen(nav: NavHostController) {
 // ---- Licenses ---------------------------------------------------------------------------------
 
 /** The open-source parts the app is built from, with their licenses. */
-private val LIBRARIES = listOf(
+/** The open-source parts the apps are built from, with their licenses (also on the TV's About page). */
+internal val LIBRARIES = listOf(
     "AndroidX: Jetpack Compose, Material 3 and icons, Activity, Core, Lifecycle, Navigation" to "Apache License 2.0",
     "AndroidX Media3 (ExoPlayer, session, extractor, UI)" to "Apache License 2.0",
     "Kotlin standard library and kotlinx.coroutines" to "Apache License 2.0",

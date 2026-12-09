@@ -1,5 +1,11 @@
 package io.github.metricambient.luxtunes.tv
 
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.text.font.FontFamily
+import io.github.metricambient.luxtunes.ui.LIBRARIES
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -173,6 +179,7 @@ fun TvRoot() {
                     is TvPage.Playlist -> WithRail(nav) { PlaylistPage(nav, page.id) }
                     TvPage.NowPlaying -> NowPlayingPage(nav, lib)
                     TvPage.Radio -> WithRail(nav) { RadioPage(nav) }
+                    TvPage.About -> AboutPage()
                     TvPage.Video -> VideoPage(nav)
                     TvPage.Pair -> PairPage(nav)
                 }
@@ -1113,6 +1120,110 @@ private fun ItemPage(nav: TvNav, lib: TvLibrary, t: Track, albumKey: String?) {
     }
 }
 
+// ---- About ---------------------------------------------------------------------------------
+
+private val ABOUT =
+    "Plays your library from LuxTunes on your computer, streamed over your home network. Plays, " +
+        "skips, and where you stopped go back to the computer.\n\n" +
+        "Written entirely by an AI, Claude Opus 5.5 (\"vibe-coded\"). For copyright purposes, " +
+        "metric-ambient is the author.\n\n" +
+        "Provided \"as is\", without warranty of any kind. Keep backups of your music.\n\n" +
+        "License: GNU General Public License, version 3 or later. You may share and change it under " +
+        "those terms; it comes with no warranty."
+
+private val PRIVACY =
+    "No account, no ads, and no usage data is sent.\n\n" +
+        "Going online: only for Check for Updates (github.com), after you choose it. It uses HTTPS, " +
+        "and the update is checked against GitHub's published checksum.\n\n" +
+        "On your home network: the TV connects only to the computer it was paired with (using the " +
+        "one-time code LuxTunes shows), only while this app is open. With Settings → Phone Remote on, " +
+        "it accepts phones (port 52795) that paired with the code it shows; remembered phones connect " +
+        "again without a code, and others are forgotten when they leave. Local addresses only.\n\n" +
+        "Both sides check certificates (TLS 1.3), and there is no server in between. Nothing searches " +
+        "the network or announces itself."
+
+/**
+ * About: the version, what the app is, privacy, and the open-source licenses (each full text
+ * opens in a panel). Up and Down move through the parts.
+ */
+@Composable
+private fun AboutPage() {
+    val context = LocalContext.current
+    val focus = rememberPageFocus("About", listOf("about", "privacy", "gpl", "libraries", "apache"))
+    var reading by remember { mutableStateOf<Pair<String, String>?>(null) }
+    Row(Modifier.fillMaxSize().padding(horizontal = 60.dp, vertical = 36.dp), horizontalArrangement = Arrangement.spacedBy(48.dp)) {
+        Column(Modifier.width(300.dp)) {
+            Text("LuxTunes for TV", color = Color.White, fontSize = 27.sp, fontWeight = FontWeight.Bold)
+            Text("Version ${BuildConfigInfo.versionName(context)}", color = TvColors.second, fontSize = 15.sp,
+                modifier = Modifier.padding(top = 6.dp))
+            Text("Signed by ${BuildConfigInfo.signer(context)}", color = TvColors.second, fontSize = 12.sp,
+                modifier = Modifier.padding(top = 4.dp))
+        }
+        LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            item { AboutBlock("About", ABOUT, focus, "about") }
+            item { AboutBlock("Privacy", PRIVACY, focus, "privacy") }
+            item {
+                AboutBlock("LuxTunes's license", "GNU General Public License, version 3 or later. Press OK to read it.",
+                    focus, "gpl") { reading = "GNU General Public License 3.0" to "gpl-3.0.txt" }
+            }
+            item {
+                AboutBlock("Built with", LIBRARIES.joinToString("\n") { (name, license) -> "$name: $license" }, focus, "libraries")
+            }
+            item {
+                AboutBlock("Apache License 2.0", "The license of most of the parts above. Press OK to read it.",
+                    focus, "apache") { reading = "Apache License 2.0" to "apache-2.0.txt" }
+            }
+        }
+    }
+    reading?.let { (title, file) -> LicensePanel(title, file) { reading = null } }
+}
+
+/** A part of About: a heading and its text, focusable so the page scrolls with Up and Down. */
+@Composable
+private fun AboutBlock(title: String, text: String, focus: PageFocus, key: String, onClick: () -> Unit = {}) {
+    TvFocusable(onClick, Modifier.fillMaxWidth(), focus, key, grow = 1.01f) { focused ->
+        Column(
+            Modifier.fillMaxWidth().background(if (focused) Color.White.copy(alpha = 0.12f) else Color.Transparent)
+                .padding(horizontal = 18.dp, vertical = 14.dp),
+        ) {
+            Text(title, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Text(text, color = TvColors.second, fontSize = 15.sp, lineHeight = 22.sp, modifier = Modifier.padding(top = 6.dp))
+        }
+    }
+}
+
+/** A license's full text in a panel: Up and Down scroll it, Back closes it. */
+@Composable
+private fun LicensePanel(title: String, file: String, close: () -> Unit) {
+    val context = LocalContext.current
+    val text = remember(file) {
+        runCatching { context.assets.open("licenses/$file").bufferedReader().use { it.readText() } }.getOrDefault("")
+    }
+    val scroll = rememberScrollState()
+    val scope = rememberCoroutineScope()
+    val here = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { here.requestFocus() } }
+    Dialog(onDismissRequest = close) {
+        Column(
+            Modifier.width(720.dp).heightIn(max = 520.dp).background(TvColors.row, RoundedCornerShape(14.dp)).padding(24.dp),
+        ) {
+            Text(title, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Text(
+                text, color = Color.White.copy(alpha = 0.85f), fontSize = 13.sp, fontFamily = FontFamily.Monospace,
+                modifier = Modifier.padding(top = 12.dp).verticalScroll(scroll).focusRequester(here).focusable()
+                    .onPreviewKeyEvent { e ->
+                        if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                        when (e.key) {
+                            Key.DirectionDown -> { scope.launch { scroll.animateScrollBy(400f) }; true }
+                            Key.DirectionUp -> { scope.launch { scroll.animateScrollBy(-400f) }; true }
+                            else -> false
+                        }
+                    },
+            )
+        }
+    }
+}
+
 // ---- Search -------------------------------------------------------------------------------
 
 /** Search, grouped as on the phone: Artists and Albums (in rows), then Songs, then everything else. */
@@ -1256,11 +1367,7 @@ private fun SettingsSection(nav: TvNav, entry: SectionEntry, autoFocus: Boolean)
             SettingRow("Check for Updates", "This copy: ${BuildConfigInfo.versionName(context)}", null, focus, "updates") {
                 UpdateCheck.start()
             }
-            SettingRow("About", "LuxTunes for TV", null, focus, "about") {
-                message = "About" to
-                    "LuxTunes for TV plays your library from LuxTunes on your computer, over your home network.\n\n" +
-                    "Version ${BuildConfigInfo.versionName(context)}"
-            }
+            SettingRow("About", "Version, privacy, and licenses", null, focus, "about") { nav.go(TvPage.About) }
         }
     }
     if (phoneList) {

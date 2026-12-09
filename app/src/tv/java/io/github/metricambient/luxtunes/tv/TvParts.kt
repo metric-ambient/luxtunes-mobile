@@ -94,6 +94,7 @@ sealed interface TvPage {
     data class Playlist(val id: String) : TvPage
     data object NowPlaying : TvPage
     data object Radio : TvPage
+    data object About : TvPage
     data object Video : TvPage
     data object Pair : TvPage
 }
