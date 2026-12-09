@@ -78,6 +78,7 @@ object ChangesJson {
         podcastSettings: String? = null,
         folders: List<String>? = null,
         radioMixes: List<String>? = null,
+        podcastSkips: List<String>? = null,
     ): String {
         val sb = StringBuilder()
         sb.append("{\"version\": ").append(if (playlists != null) VERSION_2 else VERSION)
@@ -118,6 +119,12 @@ object ChangesJson {
             if (!radioMixes.isNullOrEmpty()) {
                 sb.append(", \"radio_mixes\": [")
                 sb.append(radioMixes.joinToString(",") { "\n  $it" })
+                sb.append("\n]")
+            }
+            // Sponsor segments found on the phone (LuxTunes with info.podcast_skips).
+            if (!podcastSkips.isNullOrEmpty()) {
+                sb.append(", \"podcast_skips\": [")
+                sb.append(podcastSkips.joinToString(",") { "\n  $it" })
                 sb.append("\n]")
             }
             if (equalizer != null) sb.append(", \"equalizer\": ").append(equalizer)

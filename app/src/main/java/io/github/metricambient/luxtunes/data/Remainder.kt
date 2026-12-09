@@ -13,6 +13,7 @@ data class Remainder(
     val positions: Set<String> = emptySet(),   // song IDs (upper case) whose place is still in the file
     val folders: Set<String> = emptySet(),     // folder IDs (upper case) still in the file
     val radioMixes: Set<String> = emptySet(),  // saved Radio Mix IDs (upper case) still in the file
+    val podcastSkips: Set<String> = emptySet(),  // episode IDs (upper case) whose sponsor segments are still in the file
 ) {
     data class Kept(val plays: Int, val skips: Int, val rated: Boolean)
 
@@ -55,7 +56,13 @@ data class Remainder(
                     list.optJSONObject(i)?.optString("id")?.uppercase()?.takeIf { it.isNotEmpty() }?.let { mixes += it }
                 }
             }
-            Remainder(tracks, playlists, edited, positions, folders, mixes)
+            val skips = mutableSetOf<String>()
+            json.optJSONArray("podcast_skips")?.let { list ->
+                for (i in 0 until list.length()) {
+                    list.optJSONObject(i)?.optString("id")?.uppercase()?.takeIf { it.isNotEmpty() }?.let { skips += it }
+                }
+            }
+            Remainder(tracks, playlists, edited, positions, folders, mixes, skips)
         } catch (e: Exception) {
             null
         }

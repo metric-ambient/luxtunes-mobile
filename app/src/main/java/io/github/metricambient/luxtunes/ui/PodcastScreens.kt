@@ -55,6 +55,8 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.border
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -70,6 +72,8 @@ import io.github.metricambient.luxtunes.data.Album
 import io.github.metricambient.luxtunes.data.GroupAction
 import io.github.metricambient.luxtunes.data.Podcasts
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import android.content.Context
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -102,9 +106,40 @@ object PodcastUi {
         ask.value = Ask.Refresh(1, url)
     }
 
+    /** A download asks first, unless downloads are already under way (it then joins them). */
     fun download(episode: Podcasts.EpisodeInfo) {
-        ask.value = Ask.Download(episode)
+        if (Podcasts.downloadsActive()) Podcasts.download(episode) else ask.value = Ask.Download(episode)
     }
+
+    /** Download All for a podcast (from its menu on the Podcasts tab): as on All Episodes. */
+    fun downloadAll(app: io.github.metricambient.luxtunes.LuxTunesApp, context: Context, feed: Podcasts.FeedInfo) {
+        uiScope.launch {
+            val episodes = withContext(Dispatchers.IO) { Podcasts.episodes(feed.url) }
+            val onPhone = app.repository.state.value.allTracks.mapTo(HashSet()) { it.id.uppercase() }
+            val missing = episodes.filter { e ->
+                e.url.isNotBlank() && e.trackId?.uppercase() !in onPhone && e.libTrackId?.uppercase() !in onPhone
+            }
+            ask.value = when {
+                missing.isEmpty() -> Ask.Description("Download All", "All episodes of \u201c${feed.title}\u201d are already on this phone.")
+                !Podcasts.onWifi(context) -> Ask.Description("Download All", WIFI_ONLY)
+                Podcasts.downloadsActive() -> { Podcasts.downloadMany(missing); null }
+                else -> Ask.DownloadAll(feed.title, missing)
+            }
+        }
+    }
+
+    /** A podcast's own menu (⋮, or a long press): Copy RSS Link, Download All, and Unsubscribe…. */
+    fun menuFor(app: io.github.metricambient.luxtunes.LuxTunesApp, context: Context, feed: Podcasts.FeedInfo): List<Pair<String, () -> Unit>> = listOf(
+        "Copy RSS Link" to {
+            context.getSystemService(android.content.ClipboardManager::class.java)
+                ?.setPrimaryClip(android.content.ClipData.newPlainText("RSS link", feed.url))
+            Notice.show("Copied the RSS link.")
+        },
+        "Download All" to { downloadAll(app, context, feed) },
+        "Unsubscribe…" to { ask.value = Ask.Unsubscribe(feed) },
+    )
+
+    private val uiScope = kotlinx.coroutines.MainScope()
 
     /** The subscribed feed a podcast's episodes came from, or null. */
     fun feedFor(album: Album, feeds: List<Podcasts.FeedInfo>, episodeFeeds: Map<String, String>): String? {
@@ -124,6 +159,7 @@ internal fun PodcastsTab(nav: NavHostController, shows: List<Album>, query: Stri
     val feeds by Podcasts.feeds.collectAsState()
     val episodeFeeds by Podcasts.episodeFeeds.collectAsState()
     val fresh by Podcasts.fresh.collectAsState()
+    val context = LocalContext.current
     val list = remember(shows, query) { shows.filter { matches(query, it.name, it.artist) } }
     // Subscriptions with no episodes on the phone: shown too, so they can be opened.
     val withEpisodes = remember(shows, feeds, episodeFeeds) { shows.mapNotNull { PodcastUi.feedFor(it, feeds, episodeFeeds) }.toSet() }
@@ -131,20 +167,28 @@ internal fun PodcastsTab(nav: NavHostController, shows: List<Album>, query: Stri
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = LocalMiniSpace.current)) {
         item(key = "bar") { PodcastBar(nav, feeds.size) }
         items(list, key = { it.key }) { show ->
+            val feed = PodcastUi.feedFor(show, feeds, episodeFeeds)?.let { u -> feeds.firstOrNull { it.url == u } }
+            val own = feed?.let { PodcastUi.menuFor(app, context, it) }.orEmpty()
             ListRow(
                 title = show.name,
                 subtitle = "${show.artist} · ${plural(show.tracks.size, "item")}",
                 onClick = { tapGroup(app, nav, show.tracks, action, Routes.album(show.key)) },
                 leading = { Artwork(show.artTrack, Modifier.size(56.dp), noteSize = 28.dp) },
-                menu = groupMenu(show.tracks, nav),
+                menu = own + groupMenu(show.tracks, nav),
+                onLongClick = if (own.isEmpty()) null else ({
+                    Dialogs.show(DialogRequest.Choose(show.name, own.map { it.first }, -1) { i -> own[i].second() })
+                }),
                 badge = PodcastUi.feedFor(show, feeds, episodeFeeds)?.let { fresh[it] }?.let { n -> { NewEpisodes(n) } },
             )
         }
         items(bare, key = { "feed:" + it.url }) { feed ->
+            val own = PodcastUi.menuFor(app, context, feed)
             ListRow(
                 title = feed.title,
                 subtitle = "No episodes on this phone",
                 onClick = { nav.go(Routes.podcast(feed.url)) },
+                menu = own,
+                onLongClick = { Dialogs.show(DialogRequest.Choose(feed.title, own.map { it.first }, -1) { i -> own[i].second() }) },
                 leading = {
                     Box(Modifier.size(56.dp).clip(RoundedCornerShape(6.dp)).background(Lux.placeholder), contentAlignment = Alignment.Center) {
                         Icon(Icons.Filled.Mic, null, tint = Lux.icon, modifier = Modifier.size(28.dp))
@@ -244,11 +288,17 @@ private fun estimate(e: Podcasts.EpisodeInfo): Long =
 /** Every episode a podcast's feed lists, newest first: download one, or unsubscribe. */
 @Composable
 fun PodcastScreen(nav: NavHostController, url: String) {
-    LaunchedEffect(url) { Podcasts.seen(url) }      // opened: its new-episodes dot goes
+    // Opened: its number on the Podcasts tab goes.
+    DisposableEffect(url) {
+        Podcasts.open(url)
+        onDispose { Podcasts.close(url) }
+    }
     val app = app()
     val feeds by Podcasts.feeds.collectAsState()
     val version by Podcasts.version.collectAsState()
     val busy by Podcasts.busy.collectAsState()
+    val queue by Podcasts.queue.collectAsState()
+    val downloading by Podcasts.downloading.collectAsState()
     val library by app.repository.state.collectAsState()
     val feed = feeds.firstOrNull { it.url == url }
     if (feed == null) {
@@ -287,20 +337,25 @@ fun PodcastScreen(nav: NavHostController, url: String) {
                         },
                     )
                     Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        // While podcasts are being checked or downloaded, Refresh becomes Cancel.
+                        if (busy) Pill("Cancel", enabled = true) { Podcasts.cancel() }
+                        else Pill("Refresh", enabled = true) { PodcastUi.refreshOne(url) }
                         // Wi-Fi only: on mobile data it looks unavailable, and a tap or long-press says why.
                         Pill(
-                            "Download All", enabled = !busy,
-                            dimmed = busy || missing.isEmpty() || !wifi,
+                            "Download All", enabled = true,
+                            dimmed = missing.isEmpty() || !wifi,
                             onLongClick = if (wifi) null else ({ PodcastUi.ask.value = PodcastUi.Ask.Description("Download All", WIFI_ONLY) }),
                         ) {
                             PodcastUi.ask.value = when {
                                 missing.isEmpty() -> PodcastUi.Ask.Description("Download All",
                                     "All episodes of \u201c${feed.title}\u201d are already on this phone.")
-                                wifi -> PodcastUi.Ask.DownloadAll(feed.title, missing)
-                                else -> PodcastUi.Ask.Description("Download All", WIFI_ONLY)
+                                !wifi -> PodcastUi.Ask.Description("Download All", WIFI_ONLY)
+                                // Downloads under way: the rest join them without asking again.
+                                Podcasts.downloadsActive() -> { Podcasts.downloadMany(missing); null }
+                                else -> PodcastUi.Ask.DownloadAll(feed.title, missing)
                             }
                         }
-                        Pill("Unsubscribe", enabled = !busy) { PodcastUi.ask.value = PodcastUi.Ask.Unsubscribe(feed) }
+                        Pill("Unsubscribe…", enabled = true) { PodcastUi.ask.value = PodcastUi.Ask.Unsubscribe(feed) }
                     }
                 }
                 HorizontalDivider(color = Lux.panel)
@@ -318,21 +373,53 @@ fun PodcastScreen(nav: NavHostController, url: String) {
                 val place = if (track != null) app.repository.resumePosition(track).takeIf { it > 0 } else e.position
                 val length = e.duration ?: track?.totalTime?.takeIf { it > 0 }
                 val percent = if (place != null && length != null && length > 0) (place * 100 / length).toInt().takeIf { it in 1..99 } else null
-                EpisodeRow(e, track != null, busy, played = plays >= 1, percent = percent) { PodcastUi.download(e) }
+                val state = when {
+                    track != null -> Fetch.ON_PHONE
+                    downloading?.let { it.feedUrl == e.feedUrl && it.guid == e.guid } == true -> Fetch.DOWNLOADING
+                    queue.any { it.feedUrl == e.feedUrl && it.guid == e.guid } -> Fetch.WAITING
+                    else -> Fetch.NONE
+                }
+                EpisodeRow(e, state, played = plays >= 1, percent = percent)
             }
         }
     }
 }
 
+/** An episode in All Episodes: on the phone, waiting to download, downloading, or neither. */
+private enum class Fetch { ON_PHONE, WAITING, DOWNLOADING, NONE }
+
+/**
+ * An episode: a round button in front of one not on the phone (download it; while waiting or
+ * downloading, a tap takes it out), its name and details, and a check once played.
+ */
 @Composable
-private fun EpisodeRow(e: Podcasts.EpisodeInfo, onPhone: Boolean, busy: Boolean, played: Boolean, percent: Int?, download: () -> Unit) {
+private fun EpisodeRow(e: Podcasts.EpisodeInfo, state: Fetch, played: Boolean, percent: Int?) {
     Row(
         Modifier.fillMaxWidth()
             .clickable { PodcastUi.ask.value = PodcastUi.Ask.Description(e.title, e.description.ifBlank { "No description." }) }
-            .padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+            .padding(start = 4.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(Modifier.weight(1f)) {
+        Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+            when (state) {
+                Fetch.ON_PHONE -> {}
+                Fetch.NONE -> if (e.url.isNotBlank()) IconButton(onClick = { PodcastUi.download(e) }) {
+                    Box(Modifier.size(30.dp).border(2.dp, Lux.accent, CircleShape), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Filled.Download, "Download", tint = Lux.accent, modifier = Modifier.size(18.dp))
+                    }
+                }
+                Fetch.WAITING -> IconButton(onClick = { Podcasts.cancelEpisode(e) }) {
+                    Box(Modifier.size(30.dp).border(2.dp, Lux.accent, CircleShape).semantics { contentDescription = "Waiting to download. Tap to cancel." })
+                }
+                Fetch.DOWNLOADING -> IconButton(onClick = { Podcasts.cancelEpisode(e) }) {
+                    CircularProgressIndicator(
+                        color = Lux.accent, trackColor = Lux.accent.copy(alpha = 0.2f), strokeWidth = 2.dp,
+                        modifier = Modifier.size(30.dp).semantics { contentDescription = "Downloading. Tap to cancel." },
+                    )
+                }
+            }
+        }
+        Column(Modifier.weight(1f).padding(start = 4.dp)) {
             // Played: the title greyed, as on the computer.
             Text(e.title, color = if (played) Lux.dim else Lux.text, fontSize = 16.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
             val detail = listOfNotNull(
@@ -343,15 +430,7 @@ private fun EpisodeRow(e: Podcasts.EpisodeInfo, onPhone: Boolean, busy: Boolean,
             ).joinToString(" · ")
             if (detail.isNotEmpty()) Text(detail, color = Lux.dim, fontSize = 13.sp, maxLines = 1)
         }
-        // Listened to already: a check before the download button, so it is not downloaded again by mistake.
         if (played) Icon(Icons.Filled.Check, "Played", tint = Lux.accent, modifier = Modifier.padding(start = 8.dp).size(20.dp))
-        if (onPhone) {
-            Text("On Phone", color = Lux.dim, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 12.dp))
-        } else {
-            IconButton(onClick = download, enabled = !busy && e.url.isNotBlank()) {
-                Icon(Icons.Filled.Download, "Download", tint = if (busy) Lux.faint else Lux.accent)
-            }
-        }
     }
 }
 
@@ -482,7 +561,7 @@ fun PodcastDialogs() {
             onDismissRequest = close,
             title = { Text("Unsubscribe?") },
             text = { Text("Unsubscribe from “${a.feed.title}”? The episodes you downloaded stay in your library.") },
-            confirmButton = { TextButton(onClick = { ask = null; Podcasts.unsubscribe(a.feed.url) }) { Text("Unsubscribe") } },
+            confirmButton = { TextButton(onClick = { ask = null; Podcasts.unsubscribe(a.feed.url) }) { Text("Yes") } },
             dismissButton = { TextButton(onClick = close) { Text("Cancel") } },
         )
         is PodcastUi.Ask.Description -> AlertDialog(

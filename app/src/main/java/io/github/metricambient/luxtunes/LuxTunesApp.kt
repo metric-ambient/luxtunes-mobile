@@ -43,6 +43,7 @@ class LuxTunesApp : Application(), ImageLoaderFactory {
         PlayChoices.load(this)       // each screen's Shuffle switch and shuffle-by choice
         WifiSync.load(this)          // Wi-Fi sync on or off, and the paired computer
         mixes = SavedMixes(this)
+        io.github.metricambient.luxtunes.data.SponsorSkips.attach(this)
         repository = Repository(this, prefs, mixes)
         Podcasts.attach(this, repository)   // reads the subscriptions; goes online only on a tap
         player = PlayerConnection(this)

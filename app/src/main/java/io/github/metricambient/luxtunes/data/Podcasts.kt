@@ -94,34 +94,71 @@ object Podcasts {
     /** The podcasts subscribed to (LuxTunes' and the phone's), by name. */
     val feeds: StateFlow<List<FeedInfo>> = _feeds.asStateFlow()
 
+    /** The new episodes (song IDs, upper case) of each podcast (by feed address), downloaded on the phone and not seen yet. */
+    private val freshIds = MutableStateFlow<Map<String, Set<String>>>(emptyMap())
     private val _fresh = MutableStateFlow<Map<String, Int>>(emptyMap())
 
     /** How many episodes each podcast (by feed address) got on the phone since it was last opened. */
     val fresh: StateFlow<Map<String, Int>> = _fresh.asStateFlow()
 
+    private val _dots = MutableStateFlow<Set<String>>(emptySet())
+
+    /** The new episodes (song IDs, upper case) marked with a dot on the podcast open now. */
+    val dots: StateFlow<Set<String>> = _dots.asStateFlow()
+
+    /** The podcast whose page is showing (its new episodes get dots, not a number). */
+    @Volatile private var showing: String? = null
+
     private fun freshPrefs() = appContext?.getSharedPreferences("podcasts", Context.MODE_PRIVATE)
 
-    private fun saveFresh() {
+    private fun setFresh(map: Map<String, Set<String>>) {
+        val kept = map.filterValues { it.isNotEmpty() }
+        freshIds.value = kept
+        _fresh.value = kept.mapValues { it.value.size }
         val json = org.json.JSONObject()
-        for ((url, n) in _fresh.value) json.put(url, n)
-        freshPrefs()?.edit()?.putString("new_episodes", json.toString())?.apply()
+        for ((url, ids) in kept) json.put(url, org.json.JSONArray(ids.toList()))
+        freshPrefs()?.edit()?.putString("new_episode_ids", json.toString())?.remove("new_episodes")?.apply()
     }
 
-    private fun loadFresh(): Map<String, Int> = runCatching {
-        val json = org.json.JSONObject(freshPrefs()?.getString("new_episodes", null) ?: return emptyMap())
-        json.keys().asSequence().associateWith { json.optInt(it) }.filterValues { it > 0 }
+    private fun loadFresh(): Map<String, Set<String>> = runCatching {
+        val json = org.json.JSONObject(freshPrefs()?.getString("new_episode_ids", null) ?: return emptyMap())
+        json.keys().asSequence().associateWith { url ->
+            val a = json.optJSONArray(url)
+            (0 until (a?.length() ?: 0)).map { a!!.optString(it) }.toSet()
+        }.filterValues { it.isNotEmpty() }
     }.getOrDefault(emptyMap())
 
-    private fun markFresh(url: String) {
-        _fresh.value = _fresh.value + (url to (_fresh.value[url] ?: 0) + 1)
-        saveFresh()
+    /** A new episode on the phone: a dot at once if its podcast is showing, else counted on the Podcasts tab. */
+    @Synchronized
+    private fun markFresh(url: String, id: String) {
+        val key = id.uppercase()
+        if (showing == url) _dots.value = _dots.value + key
+        else setFresh(freshIds.value + (url to (freshIds.value[url].orEmpty() + key)))
     }
 
-    /** The podcast was opened: its new episodes have been seen. */
-    fun seen(url: String) {
-        if (url !in _fresh.value) return
-        _fresh.value = _fresh.value - url
-        saveFresh()
+    /** A podcast's page opened: its new episodes get dots, and its number goes. */
+    @Synchronized
+    fun open(url: String) {
+        showing = url
+        val ids = freshIds.value[url].orEmpty()
+        _dots.value = ids
+        if (ids.isNotEmpty()) setFresh(freshIds.value - url)
+    }
+
+    /** That page closed: the dots go, and do not come back. */
+    @Synchronized
+    fun close(url: String) {
+        if (showing != url) return
+        showing = null
+        _dots.value = emptySet()
+    }
+
+    /** An episode started playing: no longer new (no dot, and not counted). */
+    @Synchronized
+    fun played(id: String) {
+        val key = id.uppercase()
+        if (key in _dots.value) _dots.value = _dots.value - key
+        if (freshIds.value.values.any { key in it }) setFresh(freshIds.value.mapValues { it.value - key })
     }
 
     private val _episodeFeeds = MutableStateFlow<Map<String, String>>(emptyMap())
@@ -154,7 +191,7 @@ object Podcasts {
     fun attach(context: Context, repository: Repository) {
         appContext = context.applicationContext
         repo = repository
-        _fresh.value = loadFresh()
+        loadFresh().let { freshIds.value = it; _fresh.value = it.mapValues { e -> e.value.size } }
         scope.launch { reload() }
     }
 
@@ -349,34 +386,115 @@ object Podcasts {
         }
     }
 
+    private val _queue = MutableStateFlow<List<EpisodeInfo>>(emptyList())
+
+    /** Episodes waiting to be downloaded, in order. */
+    val queue: StateFlow<List<EpisodeInfo>> = _queue.asStateFlow()
+
+    private val _downloading = MutableStateFlow<EpisodeInfo?>(null)
+
+    /** The episode being downloaded now. */
+    val downloading: StateFlow<EpisodeInfo?> = _downloading.asStateFlow()
+
+    /** The episode being downloaded is to stop (just that one). */
+    @Volatile private var skipCurrent = false
+
+    private fun same(a: EpisodeInfo, b: EpisodeInfo) = a.feedUrl == b.feedUrl && a.guid == b.guid
+
+    /** Downloads are waiting or under way (a new one joins them without asking again). */
+    fun downloadsActive(): Boolean = _downloading.value != null || _queue.value.isNotEmpty()
+
     /** Download one episode the feed lists (from All Episodes). */
     fun download(episode: EpisodeInfo) = downloadMany(listOf(episode))
 
     /**
-     * Download these episodes of one podcast (one, or Download All), one after another.
-     * Cancel stops it: the one being downloaded leaves no file, the ones done stay.
+     * Add these episodes to the downloads (ones already waiting or downloading are left out).
+     * They download one after another; Cancel stops them all, and cancelEpisode just one.
      */
     fun downloadMany(episodes: List<EpisodeInfo>) {
-        val first = episodes.firstOrNull() ?: return
-        val info = _feeds.value.firstOrNull { it.url == first.feedUrl } ?: return
-        start(info.url) {
-            val feed = PodcastFeed.Feed(info.url, info.title, info.author, info.description, info.imageUrl)
-            val list = episodes.map { episode ->
-                feed to PodcastFeed.Episode(episode.guid, episode.title, episode.url, episode.published,
-                    episode.description, episode.size, episode.duration, episode.kind)
-            }
-            val problems = downloadAll(list).map { it.removePrefix("\u0001") }
-            val got = list.size - problems.size
-            finish(
-                when {
-                    list.size == 1 && problems.isEmpty() -> "Downloaded \u201c${first.title}\u201d."
-                    list.size == 1 -> "The episode could not be downloaded."
-                    problems.isEmpty() -> "${plural(got, "episode")} downloaded."
-                    else -> "${plural(got, "episode")} downloaded. Some had problems."
-                },
-                problems.takeIf { it.isNotEmpty() }?.let { Report("Download", it.joinToString("\n\n")) },
-            )
+        synchronized(this) {
+            val known = _queue.value + listOfNotNull(_downloading.value)
+            _queue.value = _queue.value + episodes.filter { e -> known.none { same(it, e) } }.distinctBy { it.feedUrl to it.guid }
         }
+        startQueue()
+    }
+
+    /** Stop one episode: taken out of the queue, or (downloading) stopped, its partial file removed. */
+    fun cancelEpisode(episode: EpisodeInfo) {
+        synchronized(this) {
+            if (_queue.value.any { same(it, episode) }) {
+                _queue.value = _queue.value.filter { !same(it, episode) }
+                return
+            }
+            if (_downloading.value?.let { same(it, episode) } != true) return
+            skipCurrent = true
+        }
+        runCatching { connection?.disconnect() }
+    }
+
+    private fun startQueue() {
+        val first = _queue.value.firstOrNull() ?: return
+        start(first.feedUrl) { runQueue() }
+    }
+
+    /** The downloads, one at a time, until none wait. */
+    private suspend fun runQueue() {
+        val db = repo!!.db
+        var got = 0
+        var stopped = 0
+        var lastTitle = ""
+        val problems = ArrayList<String>()
+        try {
+            while (true) {
+                val e = synchronized(this) {
+                    val next = _queue.value.firstOrNull()
+                    if (next != null) {
+                        _queue.value = _queue.value.drop(1)
+                        _downloading.value = next
+                        skipCurrent = false
+                    }
+                    next
+                } ?: break
+                try {
+                    val info = _feeds.value.firstOrNull { it.url == e.feedUrl } ?: continue
+                    // Never a second copy: an episode whose LuxTunes copy is already on the phone is left out.
+                    if (db.computerCopy(info.url, e.guid) != null) continue
+                    val feed = PodcastFeed.Feed(info.url, info.title, info.author, info.description, info.imageUrl)
+                    val episode = PodcastFeed.Episode(e.guid, e.title, e.url, e.published, e.description, e.size, e.duration, e.kind)
+                    fun text() = _queue.value.size.let { left -> if (left > 0) "Downloading ($left more): ${e.title}" else "Downloading: ${e.title}" }
+                    showBar(Bar(text(), 0f, feedUrl = feed.url))
+                    try {
+                        downloadOne(feed, episode) { p -> _bar.value = Bar(text(), p, feedUrl = feed.url) }
+                        got++
+                        lastTitle = e.title
+                    } catch (x: Stopped) {
+                        throw x
+                    } catch (x: Exception) {
+                        when {
+                            cancelling -> throw Stopped()
+                            skipCurrent -> stopped++
+                            else -> problems += "${e.title}: ${message(x)}"
+                        }
+                    }
+                } finally {
+                    _downloading.value = null
+                }
+            }
+        } catch (x: Stopped) {
+            _queue.value = emptyList()
+            finish(if (got > 0) "${plural(got, "episode")} downloaded, then cancelled." else "Download cancelled.", null)
+            return
+        }
+        finish(
+            when {
+                problems.isEmpty() && got == 0 -> if (stopped > 0) "Download cancelled." else "Nothing to download."
+                problems.isEmpty() && got == 1 -> "Downloaded \u201c$lastTitle\u201d."
+                problems.isEmpty() -> "${plural(got, "episode")} downloaded."
+                got == 0 && problems.size == 1 -> "The episode could not be downloaded."
+                else -> "${plural(got, "episode")} downloaded. Some had problems."
+            },
+            problems.takeIf { it.isNotEmpty() }?.let { Report("Download", it.joinToString("\n\n")) },
+        )
     }
 
     /** Forget the feed. The episodes downloaded stay in the library. */
@@ -397,6 +515,7 @@ object Podcasts {
 
     /** Cancel Refresh or a download: the file being downloaded is removed. */
     fun cancel() {
+        _queue.value = emptyList()
         if (!_busy.value) return
         cancelling = true
         _bar.value?.let { if (!it.finished) _bar.value = it.copy(text = "Cancelling…", progress = null) }
@@ -429,6 +548,7 @@ object Podcasts {
                 connection = null
                 _busy.value = false
                 reload()
+                startQueue()            // downloads asked for while something else ran
             }
         }
     }
@@ -542,7 +662,8 @@ object Podcasts {
         r.db.savePhoneEpisodes(feed.url, listOf(e))
         r.db.setEpisodeTrack(feed.url, e.guid, id)
         r.addDownloaded(row)
-        markFresh(feed.url)
+        appContext?.let { SponsorScanJob.schedule(it) }      // looked through for sponsor segments while charging
+        markFresh(feed.url, id)
         reload()
     }
 
@@ -691,6 +812,7 @@ object Podcasts {
                     val buffer = ByteArray(256 * 1024)
                     while (true) {
                         if (cancelling) throw Stopped()
+                        if (skipCurrent) throw Problem("Cancelled.")
                         val n = input.read(buffer)
                         if (n < 0) break
                         done += n

@@ -1,0 +1,381 @@
+package io.github.metricambient.luxtunes.data
+
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.floor
+import kotlin.math.ln
+import kotlin.math.exp
+import kotlin.math.sin
+
+/** A sponsor segment in an episode, in milliseconds from its start. `source`: "chapter" or "repeat". */
+data class SkipSegment(val startMs: Long, val endMs: Long, val source: String)
+
+/**
+ * Finding sponsor segments in podcast episodes, by the rules LuxTunes on the computer uses
+ * (version [VERSION]): chapters titled as ads, and audio an episode shares with other episodes.
+ * No Android code here, so it can be tested.
+ */
+object SponsorFinder {
+    const val VERSION = 1
+
+    /** A chapter title that marks an ad. */
+    val AD_CHAPTER = Regex(
+        """\b(sponsors?|sponsored|sponsorship|ads?|ad\s*break|ad\s*read|advert\w*|promo\w*|""" +
+            """commercials?|paid\s+promotion|brought\s+to\s+you\s+by|word\s+from\s+our)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    data class Chapter(val startMs: Long, val endMs: Long, val title: String)
+
+    /** The chapters whose titles mark ads, as segments. */
+    fun chapterSegments(chapters: List<Chapter>): List<SkipSegment> =
+        chapters.filter { it.endMs > it.startMs && AD_CHAPTER.containsMatchIn(it.title) }
+            .map { SkipSegment(it.startMs, it.endMs, "chapter") }
+
+    // ---- Fingerprints ----------------------------------------------------------------------
+
+    const val RATE = 8000
+    const val FRAME = 2944              // 368 ms
+    const val HOP = 128                 // 16 ms
+    private const val FFT = 4096        // the frame, zero-padded
+    private const val BANDS = 33
+
+    /** Frames per second of fingerprints (one every 16 ms). */
+    const val PER_SECOND = 62.5
+
+    /**
+     * Fingerprints audio fed to it in pieces (mono, 8000 Hz): one 32-bit value every 16 ms.
+     * Bit k (bit 0 the most significant) is 1 when the difference between band k and band k + 1
+     * grew since the frame before.
+     */
+    class Fingerprinter {
+        private val ring = FloatArray(FRAME)
+        private var filled = 0               // samples taken in all
+        private var sinceFrame = 0
+        private val window = FloatArray(FRAME) { (0.5 - 0.5 * cos(2 * PI * it / (FRAME - 1))).toFloat() }
+        private val re = DoubleArray(FFT)
+        private val im = DoubleArray(FFT)
+        private val bandOf = bandLimits()
+        private var last: DoubleArray? = null
+        private var out = IntArray(1 shl 14)
+        private var count = 0
+
+        fun add(samples: FloatArray, n: Int = samples.size) {
+            for (i in 0 until n) {
+                ring[filled % FRAME] = samples[i]
+                filled++
+                if (filled >= FRAME) {
+                    if (filled == FRAME || ++sinceFrame == HOP) {
+                        sinceFrame = 0
+                        frame()
+                    }
+                }
+            }
+        }
+
+        /** The fingerprints so far. */
+        fun result(): IntArray = out.copyOf(count)
+
+        private fun frame() {
+            val start = filled % FRAME          // the oldest sample in the ring
+            for (i in 0 until FRAME) {
+                re[i] = (ring[(start + i) % FRAME] * window[i]).toDouble()
+                im[i] = 0.0
+            }
+            java.util.Arrays.fill(re, FRAME, FFT, 0.0)
+            java.util.Arrays.fill(im, FRAME, FFT, 0.0)
+            fft(re, im)
+            val bands = DoubleArray(BANDS)
+            for (k in 0 until BANDS) {
+                var sum = 0.0
+                for (b in bandOf[k] until bandOf[k + BANDS]) sum += re[b] * re[b] + im[b] * im[b]
+                bands[k] = sum
+            }
+            val diffs = DoubleArray(BANDS - 1) { bands[it] - bands[it + 1] }
+            val before = last
+            last = diffs
+            if (before == null) return
+            var v = 0
+            for (k in 0 until BANDS - 1) if (diffs[k] > before[k]) v = v or (1 shl (31 - k))
+            if (count == out.size) out = out.copyOf(out.size * 2)
+            out[count++] = v
+        }
+    }
+
+    /** Each band's first bin (0 until 33) and its end (33 until 66), on the zero-padded frame's bins. */
+    private fun bandLimits(): IntArray {
+        val edges = DoubleArray(BANDS + 1) { exp(ln(300.0) + (ln(2000.0) - ln(300.0)) * it / BANDS) }
+        val freqs = DoubleArray(FFT / 2 + 1) { it * RATE.toDouble() / FFT }
+        fun searchsorted(x: Double): Int {
+            var lo = 0
+            var hi = freqs.size
+            while (lo < hi) {
+                val mid = (lo + hi) ushr 1
+                if (freqs[mid] < x) lo = mid + 1 else hi = mid
+            }
+            return lo
+        }
+        val limits = IntArray(BANDS * 2)
+        for (k in 0 until BANDS) {
+            val from = searchsorted(edges[k])
+            limits[k] = from
+            limits[k + BANDS] = maxOf(from + 1, searchsorted(edges[k + 1]))
+        }
+        return limits
+    }
+
+    /** In-place radix-2 FFT (size a power of two). */
+    private fun fft(re: DoubleArray, im: DoubleArray) {
+        val n = re.size
+        var j = 0
+        for (i in 1 until n) {
+            var bit = n shr 1
+            while (j and bit != 0) { j = j xor bit; bit = bit shr 1 }
+            j = j xor bit
+            if (i < j) {
+                var t = re[i]; re[i] = re[j]; re[j] = t
+                t = im[i]; im[i] = im[j]; im[j] = t
+            }
+        }
+        var len = 2
+        while (len <= n) {
+            val angle = -2 * PI / len
+            val wr = cos(angle)
+            val wi = sin(angle)
+            var i = 0
+            while (i < n) {
+                var cr = 1.0
+                var ci = 0.0
+                for (k in 0 until len / 2) {
+                    val a = i + k
+                    val b = a + len / 2
+                    val xr = re[b] * cr - im[b] * ci
+                    val xi = re[b] * ci + im[b] * cr
+                    re[b] = re[a] - xr; im[b] = im[a] - xi
+                    re[a] += xr; im[a] += xi
+                    val nr = cr * wr - ci * wi
+                    ci = cr * wi + ci * wr
+                    cr = nr
+                }
+                i += len
+            }
+            len = len shl 1
+        }
+    }
+
+    // ---- Repeated audio ---------------------------------------------------------------------
+
+    /** An episode to compare: its fingerprints, its podcast (album), and its length in frames. */
+    class Episode(val id: String, val album: String, val prints: IntArray)
+
+    private const val STEP = 4                  // every 4th fingerprint goes in the lookup
+    private const val MAX_SAME = 64             // a value seen more often (silence) is ignored
+    private const val MIN_VOTES = 5
+    private const val REACH = 875               // 12 s + 2 s
+    private const val SMOOTH = 125              // 2 s
+    private const val MIN_RUN = 750             // 12 s
+    private const val THRESHOLD = 0.32
+    private const val EDGE = 9375               // 150 s
+    private const val THEME_SHARE = 0.8
+    private const val JOIN_MS = 1500L
+
+    /**
+     * The lookup of every 4th fingerprint of every episode: value, episode, and frame, packed
+     * into one number each and sorted (stored with the sign bit flipped, so the values sort as
+     * unsigned numbers).
+     */
+    class Index(episodes: List<Episode>) {
+        private val keys: LongArray
+
+        init {
+            var n = 0
+            for (e in episodes) n += (e.prints.size + STEP - 1) / STEP
+            val k = LongArray(n)
+            var at = 0
+            for ((ei, e) in episodes.withIndex()) {
+                var f = 0
+                while (f < e.prints.size) {
+                    k[at++] = ((e.prints[f].toLong() and 0xFFFFFFFFL) shl 32 or (ei.toLong() shl 24) or f.toLong()) xor Long.MIN_VALUE
+                    f += STEP
+                }
+            }
+            k.sort()
+            keys = k
+        }
+
+        /** The entries with this value (index range), or null when there are none or too many. */
+        fun find(value: Int): IntRange? {
+            val v = value.toLong() and 0xFFFFFFFFL
+            val lo = bound((v shl 32) xor Long.MIN_VALUE)
+            val hi = if (v == 0xFFFFFFFFL) keys.size else bound(((v + 1) shl 32) xor Long.MIN_VALUE)
+            if (hi == lo || hi - lo > MAX_SAME) return null
+            return lo until hi
+        }
+
+        /** The episode (by its place in the list) of entry `i`. */
+        fun episode(i: Int): Int = (((keys[i] xor Long.MIN_VALUE) ushr 24) and 0xFF).toInt()
+
+        /** The frame of entry `i`. */
+        fun frame(i: Int): Int = ((keys[i] xor Long.MIN_VALUE) and 0xFFFFFF).toInt()
+
+        private fun bound(key: Long): Int {
+            var lo = 0
+            var hi = keys.size
+            while (lo < hi) {
+                val mid = (lo + hi) ushr 1
+                if (keys[mid] < key) lo = mid + 1 else hi = mid
+            }
+            return lo
+        }
+    }
+
+    /**
+     * Sponsor segments in episode `target` of `episodes`, found as audio it shares with the
+     * others. `index` is [Index] of the same `episodes` (built once for every target).
+     * `stop` is checked now and then: true ends the work early (with nothing).
+     */
+    fun repeatSegments(target: Int, episodes: List<Episode>, index: Index, stop: () -> Boolean = { false }): List<SkipSegment>? {
+        val t = episodes[target].prints
+        if (t.isEmpty()) return emptyList()
+        val votes = HashMap<Long, IntList>()
+        for (f in t.indices) {
+            if (f and 0xFFFF == 0 && stop()) return null
+            val range = index.find(t[f]) ?: continue
+            for (i in range) {
+                val e = index.episode(i)
+                if (e == target) continue
+                val key = (e.toLong() shl 32) or ((index.frame(i) - f).toLong() and 0xFFFFFFFFL)
+                votes.getOrPut(key) { IntList() }.add(f)
+            }
+        }
+        val shared = ArrayList<Triple<Int, Int, Int>>()          // start frame, end frame (exclusive), episode
+        val tried = HashSet<Long>()
+        val candidates = votes.entries.filter { it.value.size >= MIN_VOTES }.sortedByDescending { it.value.size }
+        for ((key, frames) in candidates) {
+            if (stop()) return null
+            val e = (key ushr 32).toInt()
+            val offset = key.toInt()
+            val half = floor(offset / 2.0).toLong()
+            if (!tried.add((e.toLong() shl 32) or (half and 0xFFFFFFFFL))) continue
+            val other = episodes[e].prints
+            for ((a, b) in spans(frames.sortedDistinct(), t.size)) {
+                for ((s, en) in runs(t, other, offset, a, b)) shared += Triple(s, en, e)
+            }
+        }
+        return classify(target, episodes, shared)
+    }
+
+    /** Spans around the voting frames (875 frames each side), joined; only those with 5 or more voting frames. */
+    internal fun spans(frames: IntArray, length: Int): List<Pair<Int, Int>> {
+        val out = ArrayList<Pair<Int, Int>>()
+        var i = 0
+        while (i < frames.size) {
+            val a = frames[i] - REACH
+            var b = frames[i] + REACH
+            var n = 1
+            var j = i + 1
+            while (j < frames.size && frames[j] - REACH <= b) {
+                b = frames[j] + REACH
+                n++
+                j++
+            }
+            if (n >= MIN_VOTES) out += maxOf(0, a) to minOf(length, b + 1)
+            i = j
+        }
+        return out
+    }
+
+    /** Within [a, b): runs of at least 12 s where the target matches `other` at `offset` (±1). */
+    internal fun runs(t: IntArray, other: IntArray, offset: Int, a: Int, b: Int): List<Pair<Int, Int>> {
+        val n = b - a
+        if (n <= 0) return emptyList()
+        val d = DoubleArray(n)
+        for (i in 0 until n) {
+            val f = a + i
+            var best = 32
+            for (o in offset - 1..offset + 1) {
+                val g = f + o
+                if (g in other.indices) best = minOf(best, Integer.bitCount(t[f] xor other[g]))
+            }
+            d[i] = best / 32.0
+        }
+        // Average over 2 s, centered, counting 1.0 beyond the ends.
+        val half = SMOOTH / 2
+        val prefix = DoubleArray(n + 1)
+        for (i in 0 until n) prefix[i + 1] = prefix[i] + d[i]
+        val avg = DoubleArray(n) { i ->
+            val lo = i - half
+            val hi = i - half + SMOOTH
+            val inLo = maxOf(lo, 0)
+            val inHi = minOf(hi, n)
+            (prefix[inHi] - prefix[inLo] + (inLo - lo) + (hi - inHi)) / SMOOTH
+        }
+        val out = ArrayList<Pair<Int, Int>>()
+        var i = 0
+        while (i < n) {
+            if (avg[i] < THRESHOLD) {
+                var j = i
+                while (j < n && avg[j] < THRESHOLD) j++
+                if (j - i >= MIN_RUN) out += (a + i) to (a + j)
+                i = j
+            } else i++
+        }
+        return out
+    }
+
+    /** Groups the shared stretches; a show's own theme is kept, everything else is a sponsor segment. */
+    private fun classify(target: Int, episodes: List<Episode>, shared: List<Triple<Int, Int, Int>>): List<SkipSegment> {
+        if (shared.isEmpty()) return emptyList()
+        val me = episodes[target]
+        val sameShow = episodes.indices.count { it != target && episodes[it].album == me.album }
+        val sorted = shared.sortedBy { it.first }
+        val segments = ArrayList<Pair<Int, Int>>()
+        var start = sorted[0].first
+        var end = sorted[0].second
+        val found = hashSetOf(sorted[0].third)
+        fun close() {
+            val onlyShow = found.all { episodes[it].album == me.album }
+            val share = if (sameShow > 0) found.size.toDouble() / sameShow else 0.0
+            val nearEdge = start <= EDGE || me.prints.size - end <= EDGE
+            if (!(onlyShow && share >= THEME_SHARE && nearEdge)) segments += start to end
+        }
+        for (s in sorted.drop(1)) {
+            if (s.first < end) {
+                end = maxOf(end, s.second)
+                found += s.third
+            } else {
+                close()
+                start = s.first; end = s.second; found.clear(); found += s.third
+            }
+        }
+        close()
+        return segments.map { (a, b) -> SkipSegment(msOf(a), msOf(b), "repeat") }
+    }
+
+    /** Frame to milliseconds (frame ÷ 62.5 × 1000). */
+    fun msOf(frame: Int): Long = Math.round(frame / PER_SECOND * 1000)
+
+    /** Segments that overlap or are 1.5 s or less apart, joined (a chapter's name wins for a joined one). */
+    fun join(segments: List<SkipSegment>): List<SkipSegment> {
+        val out = ArrayList<SkipSegment>()
+        for (s in segments.sortedBy { it.startMs }) {
+            val last = out.lastOrNull()
+            if (last != null && s.startMs - last.endMs <= JOIN_MS) {
+                out[out.lastIndex] = SkipSegment(last.startMs, maxOf(last.endMs, s.endMs),
+                    if (last.source == "chapter" || s.source == "chapter") "chapter" else "repeat")
+            } else out += s
+        }
+        return out
+    }
+
+    /** A small growable list of ints. */
+    internal class IntList {
+        var data = IntArray(8)
+        var size = 0
+        fun add(v: Int) {
+            if (size == data.size) data = data.copyOf(size * 2)
+            data[size++] = v
+        }
+        fun sortedDistinct(): IntArray = data.copyOf(size).also { it.sort() }.distinct().toIntArray()
+    }
+}

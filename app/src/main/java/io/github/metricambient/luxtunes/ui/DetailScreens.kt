@@ -65,6 +65,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -216,8 +217,12 @@ fun AlbumScreen(nav: NavHostController, key: String) {
     val feeds by Podcasts.feeds.collectAsState()
     val episodeFeeds by Podcasts.episodeFeeds.collectAsState()
     val feedUrl = if (album.tracks.first().mediaKind == "podcast") PodcastUi.feedFor(album, feeds, episodeFeeds) else null
-    // Opening the podcast clears its new-episodes dot on the Podcasts tab.
-    LaunchedEffect(feedUrl) { feedUrl?.let { Podcasts.seen(it) } }
+    // Opening the podcast clears its number on the Podcasts tab; its new episodes get dots while it shows.
+    DisposableEffect(feedUrl) {
+        feedUrl?.let { Podcasts.open(it) }
+        onDispose { feedUrl?.let { Podcasts.close(it) } }
+    }
+    val dots by Podcasts.dots.collectAsState()
     app.repository.placesChanged.collectAsState().value     // read here, so the list redraws as places change
     // A podcast's episodes: newest first (by when each came out, else when it was added).
     val dates by Podcasts.episodeDates.collectAsState()
@@ -253,6 +258,7 @@ fun AlbumScreen(nav: NavHostController, key: String) {
                 menu = songMenu(t, nav),
                 played = podcast && t.playCount >= 1,
                 percent = percentDone(app.repository, t),
+                fresh = podcast && t.id.uppercase() in dots,
             )
         }
     }

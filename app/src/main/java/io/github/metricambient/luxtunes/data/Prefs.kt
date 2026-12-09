@@ -100,7 +100,8 @@ data class AppSettings(
     val albumSortReverse: Boolean = false,
     // Settings → Sound
     val autoplay: Boolean = true,                // off: stop after every song
-    val crossfade: Boolean = false,              // songs overlap; off: one after another with no gap
+    val crossfade: Boolean = false,
+    val skipSponsors: Boolean = true,            // podcasts: jump over sponsor segments (this phone only)              // songs overlap; off: one after another with no gap
     val crossfadeSeconds: Int = 5,               // 1-15
     val musicSpeed: Float = 1f,                  // 0.5-2.0
     val musicPitchFix: Boolean = true,           // keep the pitch when the speed changes
@@ -184,6 +185,7 @@ class Prefs(context: Context) {
             artistSortReverse = sp.getBoolean("artistSortReverse", d.artistSortReverse),
             albumSortReverse = sp.getBoolean("albumSortReverse", d.albumSortReverse),
             autoplay = sp.getBoolean("autoplay", d.autoplay),
+            skipSponsors = sp.getBoolean("skipSponsors", d.skipSponsors),
             crossfade = sp.getBoolean("crossfade", sp.getString("transition", null) == "CROSSFADE"),
             crossfadeSeconds = sp.getInt("crossfadeSeconds", d.crossfadeSeconds).coerceIn(1, 15),
             musicSpeed = sp.getFloat("musicSpeed", d.musicSpeed).coerceIn(0.5f, 2f),
@@ -270,6 +272,7 @@ class Prefs(context: Context) {
             .putBoolean("albumSortReverse", s.albumSortReverse)
             .putBoolean("autoplay", s.autoplay)
             .putBoolean("crossfade", s.crossfade)
+            .putBoolean("skipSponsors", s.skipSponsors)
             .putInt("crossfadeSeconds", s.crossfadeSeconds)
             .putFloat("musicSpeed", s.musicSpeed)
             .putBoolean("musicPitchFix", s.musicPitchFix)

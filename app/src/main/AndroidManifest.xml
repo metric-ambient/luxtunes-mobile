@@ -28,6 +28,10 @@
 
         <!-- While the phone is connected to a TV: the notification and lock screen controls for the TV. -->
         <service
+            android:name=".data.SponsorScanJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+        <service
             android:name=".remote.TvRemoteService"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />

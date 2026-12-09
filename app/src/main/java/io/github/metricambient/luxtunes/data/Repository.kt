@@ -195,6 +195,8 @@ class Repository(private val context: Context, private val prefs: Prefs, private
             removeOldEpisodes(folder)               // Podcast Settings, for the phone's own downloads
             writeChangesFileSafely(folder)
             publish(folder, null)
+            // Podcast episodes LuxTunes has not looked through for sponsor segments: next time the phone charges.
+            if (SponsorSkips.rulesVersion() != null) SponsorScanJob.schedule(context)
             // Wi-Fi sync: the phone's pairing file, and what the last USB sync said about the computer.
             try {
                 WifiSync.afterRefresh(context, folder, synced = db.meta("imported_stamp") != stamp)
@@ -400,6 +402,8 @@ class Repository(private val context: Context, private val prefs: Prefs, private
             }
             // Saved Radio Mixes: LuxTunes' list (when it sends one), with the phone's changes laid over it.
             mixes?.takeLibrary(readRadioMixes(copy), newLibrary = oldId != null && newId != null && oldId != newId)
+            // Sponsor segments LuxTunes found in podcast episodes (info.podcast_skips).
+            SponsorSkips.takeLibrary(copy, newLibrary = oldId != null && newId != null && oldId != newId)
             // What LuxTunes took is in this library.db now. A playlist made on the
             // phone that isn't there (LuxTunes skipped it, or the sync stopped
             // early) is sent again instead of vanishing from the phone.
@@ -538,6 +542,7 @@ class Repository(private val context: Context, private val prefs: Prefs, private
         db.savePending(after)
         for (e in after) if (e.isEmpty) pending.remove(e.id) else pending[e.id] = e
         mixes?.delivered(remainder.radioMixes)
+        SponsorSkips.delivered(remainder.podcastSkips)
         val foldersArrived = folderEdits.values.filter { it.state == PlaylistEdit.WRITTEN && it.id.uppercase() !in remainder.folders }
         db.setFolderEditStates(foldersArrived.map { it.id }, PlaylistEdit.DELIVERED)
         for (e in foldersArrived) folderEdits[e.id] = e.copy(state = PlaylistEdit.DELIVERED)
@@ -588,6 +593,8 @@ class Repository(private val context: Context, private val prefs: Prefs, private
         // Saved Radio Mixes: only to a LuxTunes that sends them (SavedMixes knows).
         val mixIds = if (v2) mixes?.pendingIds().orEmpty() else emptySet()
         val mixesOut = if (v2) mixes?.pendingEntries().orEmpty() else emptyList()
+        // Sponsor segments found on the phone: once each, to a LuxTunes that sends its own.
+        val (skipsOut, skipIds) = if (v2) SponsorSkips.pending() else emptyList<String>() to emptySet<String>()
         val eqState = db.meta("eq_state").orEmpty()
         val eqJson = if (v2 && (eqState == "new" || eqState == "written")) db.meta("eq_phone") else null
         val added = if (v2) db.loadPhoneTrackRows().filter { it.second != PlaylistEdit.DELIVERED } else emptyList()
@@ -616,10 +623,11 @@ class Repository(private val context: Context, private val prefs: Prefs, private
             settingsOut,
             waitingFolders.map { ChangesJson.folderEntry(it) },
             mixesOut,
+            skipsOut,
         )
         val current = if (file.isFile) runCatching { file.readText() }.getOrNull() else null
         if (entries.isEmpty() && waiting.isEmpty() && eqJson == null && added.isEmpty() && edited.isEmpty() && newName == null &&
-            subs.isEmpty() && placesOut.isEmpty() && settingsOut == null && waitingFolders.isEmpty() && mixesOut.isEmpty() &&
+            subs.isEmpty() && placesOut.isEmpty() && settingsOut == null && waitingFolders.isEmpty() && mixesOut.isEmpty() && skipsOut.isEmpty() &&
             (current == null || ChangesJson.isEmptied(current))
         ) return
         if (text != current) {
@@ -641,6 +649,7 @@ class Repository(private val context: Context, private val prefs: Prefs, private
             for (e in marked) pending[e.id] = e
         }
         mixes?.markWritten(mixIds)
+        SponsorSkips.markWritten(skipIds)
         if (eqJson != null && eqState == "new") db.setMeta("eq_state", "written")
         if (settingsOut != null && settingsState == "new") db.setMeta("podcast_settings_state", "written")
         for ((id, position) in placesOut) {
@@ -1406,6 +1415,9 @@ class Repository(private val context: Context, private val prefs: Prefs, private
 
     /** The LuxTunes folder (null: none found yet). */
     fun libraryFolder(): File? = _state.value.folder
+
+    /** The song's file in the LuxTunes folder (null when the folder or the file's place is unknown). */
+    fun fileOf(t: Track): File? = folderNow()?.let { LuxFolder.inside(it, t.path) }
 
     /** Every song's path in the library, in lower case (a new file must not take one). */
     fun pathsInUse(): Set<String> = libraryTracks.map { it.path.lowercase() }.toSet()

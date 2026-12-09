@@ -55,6 +55,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -214,9 +216,14 @@ fun SongRow(
     onLongClick: (() -> Unit)? = null,
     played: Boolean = false,        // a podcast episode listened to: a check, and the title greyed
     percent: Int? = null,           // how far in (shown after the length)
+    fresh: Boolean = false,         // a new podcast episode: a dot before its name
 ) {
     val done = percent?.let { "$it%" }
-    val check: (@Composable () -> Unit)? = if (played) ({ PlayedCheck() }) else null
+    val check: (@Composable () -> Unit)? = when {
+        fresh -> ({ NewDot() })
+        played -> ({ PlayedCheck() })
+        else -> null
+    }
     if (leading == null && number != null) {
         ListRow(track.displayName, subtitle, onClick, leading = { TrackNumber(number) }, highlighted = current, menu = menu,
             onLongClick = onLongClick, dimTitle = played, badge = check, trailingSubtitle = done)
@@ -250,6 +257,15 @@ fun PlayedCheck() {
     Box(Modifier.size(24.dp).clip(CircleShape).background(Lux.accent), contentAlignment = Alignment.Center) {
         Icon(Icons.Filled.Check, "Played", tint = Lux.onAccent, modifier = Modifier.size(16.dp))
     }
+}
+
+/** A new podcast episode: a small dot in the accent color. */
+@Composable
+fun NewDot() {
+    Box(
+        Modifier.size(10.dp).clip(CircleShape).background(Lux.accent)
+            .semantics { contentDescription = "New episode" },
+    )
 }
 
 @Composable
