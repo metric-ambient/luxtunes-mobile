@@ -92,6 +92,8 @@ import coil.request.ImageRequest
 import coil.request.SuccessResult
 import io.github.metricambient.luxtunes.data.AccentPicker
 import io.github.metricambient.luxtunes.data.Lyrics
+import io.github.metricambient.luxtunes.data.SkipSegment
+import io.github.metricambient.luxtunes.data.SponsorSkips
 import io.github.metricambient.luxtunes.data.Track
 import io.github.metricambient.luxtunes.ui.Lux
 import io.github.metricambient.luxtunes.ui.LuxIcons
@@ -243,7 +245,8 @@ fun NowPlayingPage(nav: TvNav, lib: TvLibrary) {
                                     Controls(nav, t, state.isPlaying, state.shuffle, state.repeatMode, playButton,
                                         onUp = { shown = false }, onFocus = { area = Area.BUTTONS })
                                     PositionBar(position, duration, Modifier.focusRequester(bar), onFocus = { area = Area.BAR },
-                                        onDown = { upNext.enter() }) { to ->
+                                        onDown = { upNext.enter() },
+                                        marks = if (t?.mediaKind == "podcast") SponsorSkips.segmentsOf(t) else emptyList()) { to ->
                                         app.player.seekTo(to)
                                         position = to
                                     }
@@ -369,7 +372,8 @@ private fun LabeledButton(icon: ImageVector, label: String, onClick: () -> Unit)
 /** The song's position. Focused, it grows a knob, and Left and Right move 10 seconds (held down: on and on). */
 @Composable
 private fun PositionBar(
-    position: Long, duration: Long, modifier: Modifier, onFocus: () -> Unit, onDown: () -> Boolean, seek: (Long) -> Unit,
+    position: Long, duration: Long, modifier: Modifier, onFocus: () -> Unit, onDown: () -> Boolean,
+    marks: List<SkipSegment> = emptyList(), seek: (Long) -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
     val fraction = if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f
@@ -400,6 +404,12 @@ private fun PositionBar(
                 fraction, Modifier.height(if (focused) 6.dp else 4.dp),
                 color = if (focused) Lux.accent else Color.White, empty = Color.White.copy(alpha = 0.25f),
             )
+            // Sponsor segments, shaded.
+            if (duration > 0) for (m in marks) {
+                val a = (m.startMs.toFloat() / duration).coerceIn(0f, 1f)
+                val b = (m.endMs.toFloat() / duration).coerceIn(0f, 1f)
+                if (b > a) Box(Modifier.offset(x = width * a).width(width * (b - a)).height(10.dp).background(Lux.accent.copy(alpha = 0.35f)))
+            }
             if (focused) {
                 Box(Modifier.offset(x = width * fraction - 8.dp).size(16.dp).clip(CircleShape).background(Color.White))
             }

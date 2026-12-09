@@ -93,7 +93,11 @@ the phone, and its own library does not change.
   Podcasts tab. Each podcast's All Episodes lists every episode, to download one or all (Wi-Fi
   only), refresh just that podcast, or unsubscribe. Podcast Settings can remove old episodes
   (the same settings as in LuxTunes). Always a tap and a question first, over https:// only.
-  Subscriptions and episodes go to LuxTunes at the next sync.
+  Episodes download one after another, each with its own button to cancel, and new ones get a
+  dot when you open the podcast. Subscriptions and episodes go to LuxTunes at the next sync.
+- Skips sponsor segments in podcasts: the ones LuxTunes finds, and, while the phone is
+  charging, ones it finds itself in episodes downloaded on the phone (sent to LuxTunes at the
+  next sync). Settings → Playback turns it off.
 - Add Folder to Library moves (or copies) songs already on the phone into the library;
   they go to LuxTunes at the next sync (LuxTunes 0.8.2 or newer).
 - Picks up where you left off: the play queue, the song, and the position. Podcasts and
@@ -112,6 +116,7 @@ Needs Android 8 or newer.
 - Now Playing shows the art, timed lyrics, and, below the controls, what plays next, more by
   the artist, and Go to Radio Mix while a mix plays.
 - Movies and TV episodes start where you stopped, with Resume or Start Over.
+- Skips the sponsor segments LuxTunes found in podcast episodes (Settings turns it off).
 - Plays, skips, and where you stopped go back to LuxTunes on the computer.
 - Search groups its results into artists, albums, songs, and everything else.
 
@@ -202,7 +207,8 @@ The folder format is described in the LuxTunes repo
 - `changes.json` is how the phone talks back: plays and skips since the last sync, ratings
   changed on the phone, and (format 2) playlist changes, equalizer changes, songs added with
   Add Folder, edited song details, and saved Radio Mixes (when `library.db` has a
-  `radio_mixes` table). LuxTunes adds them to the library and empties the
+  `radio_mixes` table), and sponsor segments found on the phone (when `library.db` sends its
+  own). LuxTunes adds them to the library and empties the
   file, keeping anything the phone wrote while it was reading; the app then keeps only what
   hasn't arrived yet. Besides that file, the app only writes song files it adds with Add
   Folder, and deletes the ones you delete.

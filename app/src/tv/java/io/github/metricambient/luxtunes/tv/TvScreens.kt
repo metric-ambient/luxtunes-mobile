@@ -1214,7 +1214,7 @@ private fun SettingsSection(nav: TvNav, entry: SectionEntry, autoFocus: Boolean)
     val computer by TvPairing.paired.collectAsState()
     var forgetting by remember { mutableStateOf(false) }
     var picking by remember { mutableStateOf(false) }
-    val focus = sectionFocus("Settings", listOf("pair", "remote", "phones", "accent", "updates", "about"), entry, autoFocus)
+    val focus = sectionFocus("Settings", listOf("pair", "remote", "phones", "accent", "sponsors", "updates", "about"), entry, autoFocus)
     val remoteOn by RemoteServer.on.collectAsState()
     val phones by RemoteServer.remembered.collectAsState()
     val connected by RemoteServer.connected.collectAsState()
@@ -1248,6 +1248,10 @@ private fun SettingsSection(nav: TvNav, entry: SectionEntry, autoFocus: Boolean)
             }
             SettingRow("Accent Color", "Used for what is playing and what is chosen", accentName, focus, "accent") {
                 picking = true
+            }
+            SettingRow("Skip Sponsored Podcast Segments", "Jumps over ads that LuxTunes found in podcast episodes",
+                if (settings.skipSponsors) "On" else "Off", focus, "sponsors") {
+                app.prefs.update { it.copy(skipSponsors = !it.skipSponsors) }
             }
             SettingRow("Check for Updates", "This copy: ${BuildConfigInfo.versionName(context)}", null, focus, "updates") {
                 UpdateCheck.start()

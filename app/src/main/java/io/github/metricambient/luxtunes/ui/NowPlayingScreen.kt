@@ -77,6 +77,10 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.runtime.SideEffect
 import androidx.compose.foundation.border
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import io.github.metricambient.luxtunes.data.SponsorSkips
 import androidx.compose.ui.graphics.Brush
 import io.github.metricambient.luxtunes.data.ThemeStyle
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -271,6 +275,10 @@ fun NowPlayingScreen(nav: NavHostController) {
             ) { app.player.cycleRepeat() }
         }
     }
+    // A podcast's sponsor segments, shaded on the bar.
+    SponsorSkips.changed.collectAsState().value
+    val sponsorMarks = if (track?.mediaKind == "podcast") SponsorSkips.segmentsOf(track) else emptyList()
+    val accent = Lux.accent
     val seekBar: @Composable () -> Unit = {
         // Seek bar
         Row(
@@ -288,7 +296,25 @@ fun NowPlayingScreen(nav: NavHostController) {
                     dragging = false
                 },
                 colors = SliderDefaults.colors(thumbColor = Lux.accent, activeTrackColor = Lux.accent, inactiveTrackColor = Lux.track),
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).drawWithContent {
+                    drawContent()
+                    val start = track?.startTime ?: 0L
+                    if (duration > 0 && sponsorMarks.isNotEmpty()) {
+                        val inset = 10.dp.toPx()
+                        val width = size.width - 2 * inset
+                        val h = 10.dp.toPx()
+                        for (m in sponsorMarks) {
+                            val a = ((m.startMs - start).toFloat() / duration).coerceIn(0f, 1f)
+                            val b = ((m.endMs - start).toFloat() / duration).coerceIn(0f, 1f)
+                            if (b <= a) continue
+                            drawRect(
+                                accent.copy(alpha = 0.35f),
+                                topLeft = Offset(inset + a * width, (size.height - h) / 2),
+                                size = Size((b - a) * width, h),
+                            )
+                        }
+                    }
+                },
             )
             Text(
                 formatTime(duration), color = Lux.text, fontSize = 18.sp,
