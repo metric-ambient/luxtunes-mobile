@@ -16,7 +16,10 @@ data class SkipSegment(val startMs: Long, val endMs: Long, val source: String)
  * No Android code here, so it can be tested.
  */
 object SponsorFinder {
-    const val VERSION = 1
+    const val VERSION = 2
+
+    /** The fingerprints' own version: they are made again only when this changes. */
+    const val PRINTS_VERSION = 1
 
     /** A chapter title that marks an ad. */
     val AD_CHAPTER = Regex(
@@ -165,8 +168,8 @@ object SponsorFinder {
 
     // ---- Repeated audio ---------------------------------------------------------------------
 
-    /** An episode to compare: its fingerprints, its podcast (album), and its length in frames. */
-    class Episode(val id: String, val album: String, val prints: IntArray)
+    /** An episode to compare: its fingerprints, its podcast (album), and its length (0: not known). */
+    class Episode(val id: String, val album: String, val prints: IntArray, val durationMs: Long = 0)
 
     private const val STEP = 4                  // every 4th fingerprint goes in the lookup
     private const val MAX_SAME = 64             // a value seen more often (silence) is ignored
@@ -176,6 +179,7 @@ object SponsorFinder {
     private const val MIN_RUN = 750             // 12 s
     private const val THRESHOLD = 0.32
     private const val EDGE = 9375               // 150 s
+    private const val MIN_LEFT = 375            // 6 s
     private const val THEME_SHARE = 0.8
     private const val JOIN_MS = 1500L
 
@@ -250,7 +254,8 @@ object SponsorFinder {
         }
         val shared = ArrayList<Triple<Int, Int, Int>>()          // start frame, end frame (exclusive), episode
         val tried = HashSet<Long>()
-        val candidates = votes.entries.filter { it.value.size >= MIN_VOTES }.sortedByDescending { it.value.size }
+        val candidates = votes.entries.filter { it.value.size >= MIN_VOTES }
+            .sortedWith(compareBy({ (it.key ushr 32).toInt() }, { it.key.toInt() }))
         for ((key, frames) in candidates) {
             if (stop()) return null
             val e = (key ushr 32).toInt()
@@ -323,37 +328,58 @@ object SponsorFinder {
         return out
     }
 
-    /** Groups the shared stretches; a show's own theme is kept, everything else is a sponsor segment. */
+    /**
+     * Decides frame by frame what to skip. A frame heard only in the show's own episodes, in at
+     * least 80% of them, is the show's theme, and a run of it that starts or ends within 150 s
+     * of the episode's edges plays. Every other shared frame is skipped, in runs of at least 6 s
+     * (so an ad read straight after the theme, heard in fewer episodes, is skipped).
+     */
     private fun classify(target: Int, episodes: List<Episode>, shared: List<Triple<Int, Int, Int>>): List<SkipSegment> {
         if (shared.isEmpty()) return emptyList()
         val me = episodes[target]
+        val count = me.prints.size
         val sameShow = episodes.indices.count { it != target && episodes[it].album == me.album }
-        val sorted = shared.sortedBy { it.first }
-        val segments = ArrayList<Pair<Int, Int>>()
-        var start = sorted[0].first
-        var end = sorted[0].second
-        val found = hashSetOf(sorted[0].third)
-        fun close() {
-            val onlyShow = found.all { episodes[it].album == me.album }
-            val share = if (sameShow > 0) found.size.toDouble() / sameShow else 0.0
-            val nearEdge = start <= EDGE || me.prints.size - end <= EDGE
-            if (!(onlyShow && share >= THEME_SHARE && nearEdge)) segments += start to end
+        // Each other episode's shared frames, so one sharing a frame twice counts once.
+        val heard = HashMap<Int, BooleanArray>()
+        for ((start, end, e) in shared) {
+            val frames = heard.getOrPut(e) { BooleanArray(count) }
+            for (f in maxOf(0, start) until minOf(count, end)) frames[f] = true
         }
-        for (s in sorted.drop(1)) {
-            if (s.first < end) {
-                end = maxOf(end, s.second)
-                found += s.third
-            } else {
-                close()
-                start = s.first; end = s.second; found.clear(); found += s.third
+        val inShow = IntArray(count)                 // how many of the show's episodes share the frame
+        val elsewhere = BooleanArray(count)          // shared with another show
+        for ((e, frames) in heard) {
+            val own = episodes[e].album == me.album
+            for (f in 0 until count) if (frames[f]) { if (own) inShow[f]++ else elsewhere[f] = true }
+        }
+        val skip = BooleanArray(count) { elsewhere[it] || inShow[it] > 0 }
+        if (sameShow > 0) {
+            val theme = BooleanArray(count) { !elsewhere[it] && inShow[it] >= THEME_SHARE * sameShow }
+            val lengthFrames = if (me.durationMs > 0) me.durationMs * PER_SECOND / 1000 else 0.0
+            for ((a, b) in trueRuns(theme, 1)) {
+                val nearEdge = a < EDGE || (lengthFrames > 0 && b > lengthFrames - EDGE)
+                if (nearEdge) for (f in a until b) skip[f] = false
             }
         }
-        close()
-        return segments.map { (a, b) -> SkipSegment(msOf(a), msOf(b), "repeat") }
+        return trueRuns(skip, MIN_LEFT).map { (a, b) -> SkipSegment(msOf(a), msOf(b), "repeat") }
+    }
+
+    /** [start, end) of each run of true at least `shortest` long. */
+    private fun trueRuns(mask: BooleanArray, shortest: Int): List<Pair<Int, Int>> {
+        val out = ArrayList<Pair<Int, Int>>()
+        var i = 0
+        while (i < mask.size) {
+            if (mask[i]) {
+                var j = i
+                while (j < mask.size && mask[j]) j++
+                if (j - i >= shortest) out += i to j
+                i = j
+            } else i++
+        }
+        return out
     }
 
     /** Frame to milliseconds (frame ÷ 62.5 × 1000). */
-    fun msOf(frame: Int): Long = Math.round(frame / PER_SECOND * 1000)
+    fun msOf(frame: Int): Long = (frame / PER_SECOND * 1000).toLong()
 
     /** Segments that overlap or are 1.5 s or less apart, joined (a chapter's name wins for a joined one). */
     fun join(segments: List<SkipSegment>): List<SkipSegment> {

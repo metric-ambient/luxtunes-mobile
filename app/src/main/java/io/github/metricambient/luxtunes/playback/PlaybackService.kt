@@ -313,12 +313,18 @@ class PlaybackService : MediaLibraryService() {
             if (isPlaying) handler.post(sponsorWatch)
         }
 
-        /** A seek by the listener into a segment: it plays this time. */
+        /**
+         * Back to within 1 s of the start (Previous, a seek, or starting the episode again): a
+         * new play, so every segment is skipped again. A seek by the listener into a segment
+         * anywhere else: it plays this time.
+         */
         override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
-            if (reason != Player.DISCONTINUITY_REASON_SEEK) return
-            if (quietSeek) { quietSeek = false; return }
+            val seek = reason == Player.DISCONTINUITY_REASON_SEEK
+            if (seek && quietSeek) { quietSeek = false; return }
             val t = trackOf(exo.currentMediaItem) ?: return
             if (t.id != segmentsFor) { segmentsFor = t.id; passed.clear() }
+            if (newPosition.positionMs < 1000) { passed.clear(); return }
+            if (!seek) return
             val at = newPosition.positionMs + t.startTime
             sponsorSegments(t).forEachIndexed { i, s -> if (at >= s.startMs && at < s.endMs) passed += i }
         }

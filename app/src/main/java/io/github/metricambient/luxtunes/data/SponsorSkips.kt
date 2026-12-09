@@ -70,13 +70,22 @@ object SponsorSkips {
         key !in computer && mine[key]?.version != SponsorFinder.VERSION
     }
 
+    /** Whether the segments in use for this episode are the phone's own, by these rules (LuxTunes has none yet). */
+    fun isMine(id: String): Boolean = synchronized(lock) {
+        val key = id.uppercase()
+        key !in computer && mine[key]?.version == SponsorFinder.VERSION
+    }
+
     /**
      * The phone looked through an episode: its segments (maybe none). Sent to LuxTunes once,
      * when LuxTunes takes the phone's results and uses the same rules' version.
      */
     fun putMine(id: String, segments: List<SkipSegment>) {
         synchronized(lock) {
-            mine[id.uppercase()] = Mine(SponsorFinder.VERSION, segments, PlaylistEdit.NEW)
+            val key = id.uppercase()
+            val before = mine[key]
+            if (before != null && before.version == SponsorFinder.VERSION && before.segments == segments) return
+            mine[key] = Mine(SponsorFinder.VERSION, segments, PlaylistEdit.NEW)
             write()
         }
         _changed.value++

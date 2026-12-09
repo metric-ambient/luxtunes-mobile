@@ -62,6 +62,24 @@ class SponsorFinderTest {
     }
 
     @Test
+    fun anAdReadStraightAfterTheThemeIsSkippedAndTheThemePlays() {
+        val theme = noise(7, 15)
+        val read = noise(55, 30)              // heard in two of the five episodes
+        val episodes = (0 until 5).map { k ->
+            val parts = if (k < 2) arrayOf(theme, read, noise(k, 300)) else arrayOf(theme, noise(k, 330))
+            SponsorFinder.Episode("E$k", "Example Show", prints(*parts), 345_000)
+        }
+        val index = SponsorFinder.Index(episodes)
+        for (k in 0 until 2) {
+            val found = SponsorFinder.join(SponsorFinder.repeatSegments(k, episodes, index)!!)
+            assertEquals(1, found.size)
+            assertTrue(found[0].startMs in 13_000L..17_000L)
+            assertTrue(found[0].endMs in 43_000L..47_000L)
+        }
+        for (k in 2 until 5) assertEquals(emptyList<SkipSegment>(), SponsorFinder.repeatSegments(k, episodes, index))
+    }
+
+    @Test
     fun closeSegmentsAreJoined() {
         val joined = SponsorFinder.join(listOf(
             SkipSegment(10_000, 20_000, "repeat"), SkipSegment(21_000, 30_000, "chapter"), SkipSegment(40_000, 50_000, "repeat"),

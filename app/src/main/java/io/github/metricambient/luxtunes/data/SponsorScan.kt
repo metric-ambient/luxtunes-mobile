@@ -171,11 +171,16 @@ object SponsorScan {
         val library = repo.state.value
         if (!library.loaded) return true
         val podcasts = library.allTracks.filter { it.mediaKind == "podcast" && repo.fileOf(it)?.isFile == true }
-        val targets = podcasts.filter { SponsorSkips.needsLook(it.id) }
-        if (targets.isEmpty()) return true
+        val fresh = podcasts.filter { SponsorSkips.needsLook(it.id) }
+        if (fresh.isEmpty()) return true
+        // New episodes can show that audio in an older one repeats: the phone's own results are
+        // worked out again too (from the kept fingerprints).
+        val freshIds = fresh.mapTo(HashSet()) { it.id }
+        val again = podcasts.filter { it.id !in freshIds && SponsorSkips.isMine(it.id) }
+        val targets = fresh + again
         fun dateOf(t: Track) = (t.raw["release_date"] as? String) ?: (t.raw["date_added"] as? String) ?: ""
         val newest = podcasts.sortedByDescending { dateOf(it) }.take(COMPARED)
-        val compared = (newest + targets).distinctBy { it.id }.take(255)
+        val compared = (targets + newest).distinctBy { it.id }.take(255)
         val cache = File(app.cacheDir, "podcast-prints").apply { mkdirs() }
         val episodes = ArrayList<SponsorFinder.Episode>()
         val steps = compared.size + targets.size
@@ -184,7 +189,7 @@ object SponsorScan {
             _progress.value = Progress(i, steps, "Getting ready to look for sponsor segments (${i + 1} of ${compared.size})")
             val file = repo.fileOf(t) ?: continue
             val prints = printsOf(t, file, cache) ?: if (!going()) return false else IntArray(0)
-            episodes += SponsorFinder.Episode(t.id, t.albumKey, prints)
+            episodes += SponsorFinder.Episode(t.id, t.albumKey, prints, t.totalTime)
         }
         val index = SponsorFinder.Index(episodes)
         for ((i, t) in targets.withIndex()) {
@@ -205,7 +210,7 @@ object SponsorScan {
 
     /** An episode's fingerprints: from the cache, else worked out (and kept). Null if stopped. */
     private suspend fun printsOf(t: Track, file: File, cache: File): IntArray? {
-        val kept = File(cache, "${t.id.uppercase()}-${file.length()}-v${SponsorFinder.VERSION}.bin")
+        val kept = File(cache, "${t.id.uppercase()}-${file.length()}-v${SponsorFinder.PRINTS_VERSION}.bin")
         if (kept.isFile) runCatching {
             DataInputStream(kept.inputStream().buffered()).use { input ->
                 val n = input.readInt()
