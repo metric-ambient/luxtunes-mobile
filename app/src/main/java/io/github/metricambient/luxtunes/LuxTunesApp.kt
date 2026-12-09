@@ -39,6 +39,7 @@ class LuxTunesApp : Application(), ImageLoaderFactory {
 
     override fun onCreate() {
         super.onCreate()
+        io.github.metricambient.luxtunes.data.AppLog.attach(this)   // the app's logs, and crashes
         prefs = Prefs(this)
         PlayChoices.load(this)       // each screen's Shuffle switch and shuffle-by choice
         WifiSync.load(this)          // Wi-Fi sync on or off, and the paired computer

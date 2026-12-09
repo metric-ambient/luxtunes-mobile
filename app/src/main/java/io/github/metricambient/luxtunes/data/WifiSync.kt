@@ -12,7 +12,6 @@ import android.os.StatFs
 import android.os.storage.StorageManager
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
-import android.util.Log
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -359,6 +358,7 @@ object WifiSync {
         _question.value = null
         _state.value = State.Looking(computer, start)
         ContextCompat.startForegroundService(app, Intent(app, WifiSyncService::class.java))
+        AppLog.Sync.begin(if (start == "sync") "Wi-Fi sync (Sync Now) with “${computer.name}”" else "Wi-Fi sync (Connect Only) with “${computer.name}”")
         job = scope.launch {
             var watch: ConnectivityManager.NetworkCallback? = null
             var mismatch = false
@@ -407,6 +407,7 @@ object WifiSync {
                     }
                 }
                 val raw: Socket = found!!
+                AppLog.i(TAG, "found the computer at $address:${computer.port}")
                 // Reached: from here, a connection closed before LuxTunes answers means it did
                 // not accept this phone (it closes straight after the opening message), not "not found".
                 opened = true
@@ -438,6 +439,7 @@ object WifiSync {
                     else -> throw WifiProtocolError("LuxTunes on the computer answered something the app does not understand.")
                 }
                 talked = true
+                AppLog.i(TAG, "LuxTunes let this phone in (TLS ${secure.session.protocol})")
                 // Connect Only: LuxTunes runs the sync, so the library waits until the end.
                 holdingLibrary = start == "connect"
                 _state.value = State.Connected(computer, answer.optString("name").take(100).ifBlank { "LuxTunes" },
@@ -459,7 +461,7 @@ object WifiSync {
                     "LuxTunes on “${computer.name}” and this app need to be the same version of Wi-Fi sync. Update both."
                 else notAccepted(computer), failed = true)
             } catch (e: Exception) {
-                Log.i(TAG, "Wi-Fi sync ended: $e")
+                AppLog.w(TAG, "Wi-Fi sync ended: $e")
                 val why = closing
                 when {
                     why != null -> end(fingerprint, why)
@@ -470,6 +472,8 @@ object WifiSync {
                     else -> end(fingerprint, "Could not connect to “${computer.name}” (${e.message ?: e.javaClass.simpleName}).", failed = true)
                 }
             } finally {
+                val idle = _state.value as? State.Idle
+                AppLog.Sync.end(idle?.ended?.let { m -> (if (idle.failed) "failed: " else "") + m.replace('\n', ' ') } ?: "")
                 watch?.let { runCatching { app.getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(it) } }
                 runCatching { socket?.close() }
                 socket = null
@@ -499,6 +503,7 @@ object WifiSync {
     /** Cancel Sync: LuxTunes is told in the answer to its next "progress", finishes the step it is in, and sends done. */
     fun cancelSync() {
         val p = phone ?: return
+        AppLog.i(TAG, "Cancel Sync tapped")
         p.cancelling = true
         _banner.value?.let { if (!it.finished) showBanner(it.copy(text = "Cancelling…", done = 0, total = 0)) }
         (_state.value as? State.Connected)?.let { s ->
@@ -527,6 +532,7 @@ object WifiSync {
     /** What the person sees and answers while LuxTunes syncs a sync started on the phone. */
     private class Host(val context: Context, val computer: WifiComputer, val onLibrary: () -> Unit) : WifiPhone.Host {
         var seq = 0
+        private var lastStep = ""
 
         /** The sync's result ("Synced: 40 added, 3 removed."), once it is done. */
         @Volatile var result: String? = null
@@ -549,6 +555,9 @@ object WifiSync {
         }
 
         override fun progress(notice: JSONObject) {
+            // Each step once, without the file it is on ("Copying 3 of 40: …" is "Copying").
+            val step = notice.optString("text").substringBefore(':').substringBefore('…').replace(Regex("\\d+( of \\d+)?"), "").trim()
+            if (step.isNotEmpty() && step != lastStep) { lastStep = step; AppLog.i(TAG, "step: $step") }
             val cancelling = ((_state.value as? State.Connected)?.phase as? Phase.Syncing)?.cancelling ?: false
             update { it.copy(phase = Phase.Syncing(notice, cancelling)) }
             if (!cancelling) showBanner(Banner(computer.fingerprint,
@@ -564,6 +573,7 @@ object WifiSync {
             queuedChoice?.let { queuedChoice = null; f.complete(it) }
             val answer = f.get()
             pendingChoices = null
+            AppLog.i(TAG, "chosen: ${answer?.optString("action") ?: "nothing (closed)"}")
             if (answer?.optString("action") == "sync") {
                 holdingLibrary = true
                 update { it.copy(phase = Phase.Syncing(null), result = null) }
@@ -592,6 +602,7 @@ object WifiSync {
             val head = parts.first() + if (counts.isNotEmpty()) ": " + counts.joinToString(", ") + "." else "."
             val problems = request.optJSONArray("problems")?.let { a -> (0 until a.length()).map { a.optString(it) } }.orEmpty()
             val text = (listOf(head) + problems).joinToString("\n")
+            AppLog.i(TAG, "done: " + text.replace('\n', ' '))
             synced(context, computer.fingerprint)
             holdingLibrary = false
             onLibrary()                                     // the new library.db, now

@@ -2,7 +2,6 @@ package io.github.metricambient.luxtunes.data
 
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
-import android.util.Log
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -133,7 +132,7 @@ object SponsorSkips {
             found to v
         }
     } catch (e: Exception) {
-        Log.w(TAG, "could not read the sponsor segments in library.db: $e")
+        AppLog.w(TAG, "could not read the sponsor segments in library.db: $e")
         null
     }
 

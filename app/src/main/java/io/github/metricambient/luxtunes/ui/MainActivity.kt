@@ -107,6 +107,7 @@ object Routes {
     const val RADIO_LIKES = "radio/likes"
     const val SETTINGS_TABS = "settings/tabs"
     const val SETTINGS_ABOUT = "settings/about"
+    const val SETTINGS_REPORT = "settings/report"
     const val SETTINGS_THEME = "settings/theme"
     const val SETTINGS_LIBRARY = "settings/library"
     const val SETTINGS_SOUND = "settings/sound"
@@ -290,6 +291,7 @@ private fun MainScreens() {
                     SmartEditorScreen(nav, it.arguments?.getString("id"))
                 }
                 screen(nav, Routes.SETTINGS_ABOUT) { AboutScreen(nav) }
+                screen(nav, Routes.SETTINGS_REPORT) { ReportProblemScreen(nav) }
                 screen(nav, Routes.SETTINGS_THEME) { ThemeSettingsScreen(nav) }
                 screen(nav, Routes.SETTINGS_LIBRARY) { LibrarySettingsScreen(nav) }
                 screen(nav, Routes.SETTINGS_SOUND) { SoundSettingsScreen(nav) }

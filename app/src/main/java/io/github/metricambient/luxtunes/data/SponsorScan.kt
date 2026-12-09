@@ -10,7 +10,6 @@ import android.media.AudioFormat
 import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
-import android.util.Log
 import io.github.metricambient.luxtunes.LuxTunesApp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -47,7 +46,7 @@ class SponsorScanJob : JobService() {
             val done = try {
                 SponsorScan.run(applicationContext as LuxTunesApp)
             } catch (e: Exception) {
-                Log.w("SponsorScan", "looking through episodes stopped", e)
+                AppLog.w("SponsorScan", "looking through episodes stopped", e)
                 true
             }
             jobFinished(params, !done)
@@ -220,7 +219,7 @@ object SponsorScan {
         val prints = try {
             decode(file) ?: return null
         } catch (e: Exception) {
-            Log.i(TAG, "could not read ${file.name}: $e")
+            AppLog.i(TAG, "could not read ${file.name}: $e")
             IntArray(0)
         }
         runCatching {

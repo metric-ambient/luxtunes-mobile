@@ -10,6 +10,7 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.Tracks
@@ -42,6 +43,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import io.github.metricambient.luxtunes.LuxTunesApp
 import io.github.metricambient.luxtunes.R
+import io.github.metricambient.luxtunes.data.AppLog
 import io.github.metricambient.luxtunes.data.HeardThisSession
 import io.github.metricambient.luxtunes.ui.Notice
 import io.github.metricambient.luxtunes.data.Podcasts
@@ -135,6 +137,7 @@ class PlaybackService : MediaLibraryService() {
         exo.addListener(counter)
         exo.addListener(sound)
         exo.addListener(sponsors)
+        exo.addListener(errors)
         focus = AudioFocusKeeper(this, exo, { app.prefs.current }) { on ->
             ducked = on
             if (fadeStart == 0L && sleepFadeStart == 0L) exo.volume = volumeFor(trackOf(exo.currentMediaItem))
@@ -378,6 +381,15 @@ class PlaybackService : MediaLibraryService() {
         val id = exo.currentMediaItem?.mediaId ?: return
         // Positions count from the song's start time (the player clips to it).
         if (exo.currentPosition in SKIP_FROM_MS until SKIP_WINDOW_MS) repository.recordSkip(id)
+    }
+
+    /** Playing errors go to the app log: what kind of item, its file type, and the error. */
+    private val errors = object : Player.Listener {
+        override fun onPlayerError(error: PlaybackException) {
+            val t = trackOf(exo.currentMediaItem)
+            val type = t?.path?.substringAfterLast('.', "")?.takeIf { it.length in 1..5 }?.let { ".$it" } ?: "no file type"
+            AppLog.w("Playback", "could not play (${t?.mediaKind ?: "unknown item"}, $type): ${error.errorCodeName}", error)
+        }
     }
 
     private val counter = object : Player.Listener {

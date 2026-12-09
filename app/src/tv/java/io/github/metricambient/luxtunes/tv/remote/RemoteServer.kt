@@ -6,9 +6,9 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Base64
-import android.util.Log
 import androidx.media3.common.Player
 import io.github.metricambient.luxtunes.LuxTunesApp
+import io.github.metricambient.luxtunes.data.AppLog
 import io.github.metricambient.luxtunes.pairing.AnyClientTrust
 import io.github.metricambient.luxtunes.pairing.PairingMath
 import io.github.metricambient.luxtunes.tv.TvSources
@@ -154,7 +154,7 @@ object RemoteServer {
                 needClientAuth = true
             }
         } catch (e: Exception) {
-            Log.w("TvRemote", "cannot listen on $PORT: $e")
+            AppLog.w("TvRemote", "cannot listen on $PORT: $e")
             return
         }
         server = made
@@ -192,7 +192,7 @@ object RemoteServer {
                 } catch (e: IOException) {
                     // The phone went away, or the TV stopped listening.
                 } catch (e: Exception) {
-                    Log.w("TvRemote", "connection failed: $e")
+                    AppLog.w("TvRemote", "connection failed: $e")
                 } finally {
                     runCatching { client.close() }
                     connections.release()
@@ -215,7 +215,7 @@ object RemoteServer {
             val answer = try {
                 handle(request, fingerprint)
             } catch (e: Exception) {
-                Log.w("TvRemote", "request failed: $e")
+                AppLog.w("TvRemote", "request failed: $e")
                 Answer.json(500, JSONObject().put("error", "failed"))
             }
             writeAnswer(output, answer)

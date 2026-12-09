@@ -6,7 +6,7 @@ import android.os.Build
 import android.os.SystemClock
 import android.provider.Settings
 import android.util.Base64
-import android.util.Log
+import io.github.metricambient.luxtunes.data.AppLog
 import io.github.metricambient.luxtunes.data.Track
 import io.github.metricambient.luxtunes.data.trackOf
 import io.github.metricambient.luxtunes.pairing.DeviceIdentity
@@ -388,7 +388,7 @@ object TvRemote {
             _library.value = parseLibrary(json)
             runCatching { File(file.path + ".part").apply { writeText(text) }.renameTo(file) }
         } catch (e: Exception) {
-            Log.i("TvRemote", "library not loaded: $e")
+            AppLog.i("TvRemote", "library not loaded: $e")
         }
     }
 
@@ -473,7 +473,7 @@ object TvRemote {
             try {
                 request(c, "POST", "/command", o)
             } catch (e: IOException) {
-                Log.i("TvRemote", "command not sent: $e")
+                AppLog.i("TvRemote", "command not sent: $e")
             }
         }
     }

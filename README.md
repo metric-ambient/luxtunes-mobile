@@ -102,6 +102,8 @@ the phone, and its own library does not change.
   they go to LuxTunes at the next sync (LuxTunes 0.8.2 or newer).
 - Picks up where you left off: the play queue, the song, and the position. Podcasts and
   audiobooks each start where you stopped, and that goes back to LuxTunes too (0.9.9 or newer).
+- Settings → Report a Problem e-mails the app's logs, with personal details taken out, after
+  showing you the whole report.
 - No Google services, so it also runs on de-Googled phones. (See Privacy for what goes online.)
 
 Needs Android 8 or newer.
@@ -116,9 +118,12 @@ Needs Android 8 or newer.
 - Now Playing shows the art, timed lyrics, and, below the controls, what plays next, more by
   the artist, and Go to Radio Mix while a mix plays.
 - Movies and TV episodes start where you stopped, with Resume or Start Over.
-- Skips the sponsor segments LuxTunes found in podcast episodes (Settings turns it off).
+- Skips the sponsor segments LuxTunes found in podcast episodes (Settings turns it off), and
+  plays gapless albums without a fade.
 - Plays, skips, and where you stopped go back to LuxTunes on the computer.
 - Search groups its results into artists, albums, songs, and everything else.
+- Settings → Send Log to Computer gives the TV's log, with personal details taken out, to
+  LuxTunes for its Report a Problem (LuxTunes 1.0.0 or newer).
 
 Needs Android 10 or newer.
 
@@ -149,6 +154,12 @@ there is no server in between. Nothing announces itself or searches the network.
   only when you choose Connect, and closing the phone app ends it. A phone kept with
   "Remember this phone" connects again without a code; any other phone is forgotten when it
   disconnects or goes quiet for two minutes.
+
+**Problem reports.** The apps keep their own logs in private storage and never send them by
+themselves. On the phone, Settings → Report a Problem shows the whole report, with names,
+folders, device names, and addresses taken out, then hands it to your e-mail app. On the TV,
+Settings → Send Log to Computer sends the cleaned log to the paired computer, where LuxTunes'
+Help → Report a Problem… includes it.
 
 Radio Mix is worked out on the phone. The current mix, its songs, and your likes and dislikes
 stay in the app's private storage. Only saved mixes go to LuxTunes at a sync: their names,
@@ -242,6 +253,7 @@ app/src/phone/  the phone app's own parts (its manifest)
 app/src/tv/     the TV app: its screens (tv/), streaming (tv/streaming/), the phone remote
                 (tv/remote/), its manifest, and its banner
 app/src/test/   unit tests (fake data only); app/src/testTv/ for the TV's
+release-notes/  each release's notes (1.0.0.md for v1.0.0); a tag without them is not published
 scripts/check-phone-apk.sh   stops the build if TV code gets into the phone APK
 scripts/check_push.py        stops a commit or push of anything that is not a project file
 .githooks/pre-push           runs that check on every push

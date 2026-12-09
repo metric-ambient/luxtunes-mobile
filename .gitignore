@@ -6,6 +6,7 @@
 !/app/
 !/gradle/
 !/scripts/
+!/release-notes/
 !/.gitignore
 !/build.gradle.kts
 !/settings.gradle.kts

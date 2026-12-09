@@ -17,6 +17,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Sync
@@ -139,6 +140,7 @@ fun SettingsScreen(nav: NavHostController) {
         }
         item { UpdateRow() }
         item { SettingRow(Icons.AutoMirrored.Filled.HelpOutline, "Help", "How to use the app") { nav.go(Routes.SETTINGS_HELP) } }
+        item { SettingRow(Icons.Filled.BugReport, "Report a Problem", "Send the app's logs by e-mail") { nav.go(Routes.SETTINGS_REPORT) } }
         item { SettingRow(Icons.Filled.Info, "About", "Version ${BuildConfigInfo.versionName(context)} · licenses, privacy") { nav.go(Routes.SETTINGS_ABOUT) } }
     }
 }
@@ -549,7 +551,7 @@ private fun TabSection(title: String, label: String, shown: Boolean, onShow: (Bo
 }
 
 @Composable
-private fun CheckRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+internal fun CheckRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(
         Modifier.fillMaxWidth().clickable { onChange(!checked) }.padding(horizontal = 16.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -607,6 +609,8 @@ fun AboutScreen(nav: NavHostController) {
                 "only when you choose Connect, after pairing with the code the TV shows. Local addresses only.\n\n" +
                 "Only paired devices connect. Both sides check certificates (TLS 1.3), and there is no server in " +
                 "between. The phone never listens for connections and never searches the network.\n\n" +
+                "Report a Problem sends nothing by itself. It shows the report first, with names and addresses " +
+                "taken out, then hands it to your e-mail app.\n\n" +
                 "Radio Mix is worked out on this phone. The current mix and your likes stay here; saved mixes go " +
                 "to LuxTunes at a sync.\n\n" +
                 "Genre data: MusicBrainz and Wikidata (CC0).",

@@ -4,7 +4,6 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.util.Log
 import androidx.core.content.ContextCompat
 
 /**
@@ -21,7 +20,7 @@ object UsbState {
                 val connected = intent.getBooleanExtra("connected", false)
                 val mtp = intent.getBooleanExtra("mtp", false)
                 val transfer = connected && mtp
-                Log.i("LuxTunes", "USB: connected=$connected mtp=$mtp")
+                AppLog.i("LuxTunes", "USB: connected=$connected mtp=$mtp")
                 onChange(transfer)
             }
         }

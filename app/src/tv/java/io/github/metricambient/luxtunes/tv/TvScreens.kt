@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.text.font.FontFamily
+import io.github.metricambient.luxtunes.data.ProblemReport
 import io.github.metricambient.luxtunes.ui.LIBRARIES
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateDpAsState
@@ -1140,7 +1141,9 @@ private val PRIVACY =
         "it accepts phones (port 52795) that paired with the code it shows; remembered phones connect " +
         "again without a code, and others are forgotten when they leave. Local addresses only.\n\n" +
         "Both sides check certificates (TLS 1.3), and there is no server in between. Nothing searches " +
-        "the network or announces itself."
+        "the network or announces itself.\n\n" +
+        "Settings → Send Log to Computer sends this TV's log to the paired computer, with names and " +
+        "addresses taken out, only when you choose it."
 
 /**
  * About: the version, what the app is, privacy, and the open-source licenses (each full text
@@ -1325,12 +1328,14 @@ private fun SettingsSection(nav: TvNav, entry: SectionEntry, autoFocus: Boolean)
     val computer by TvPairing.paired.collectAsState()
     var forgetting by remember { mutableStateOf(false) }
     var picking by remember { mutableStateOf(false) }
-    val focus = sectionFocus("Settings", listOf("pair", "remote", "phones", "accent", "sponsors", "updates", "about"), entry, autoFocus)
+    val focus = sectionFocus("Settings", listOf("pair", "remote", "phones", "accent", "sponsors", "updates", "log", "about"), entry, autoFocus)
     val remoteOn by RemoteServer.on.collectAsState()
     val phones by RemoteServer.remembered.collectAsState()
     val connected by RemoteServer.connected.collectAsState()
     var phoneList by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var sendingLog by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     val accentName = ACCENTS.firstOrNull { it.second == settings.colors.accent }?.first ?: "Custom"
 
     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -1366,6 +1371,29 @@ private fun SettingsSection(nav: TvNav, entry: SectionEntry, autoFocus: Boolean)
             }
             SettingRow("Check for Updates", "This copy: ${BuildConfigInfo.versionName(context)}", null, focus, "updates") {
                 UpdateCheck.start()
+            }
+            if (c != null) {
+                val library = TvSources.current.collectAsState().value as? StreamingLibrary
+                val takesLog = library?.takesLog == true
+                SettingRow("Send Log to Computer",
+                    if (takesLog) "For Help → Report a Problem… on ${c.name}" else "Needs a newer LuxTunes on ${c.name}",
+                    null, focus, "log") {
+                    if (!takesLog || library == null) {
+                        message = "Send Log to Computer" to "LuxTunes on ${c.name} needs to be updated before it can take this TV's log."
+                    } else if (!sendingLog) {
+                        sendingLog = true
+                        scope.launch {
+                            val text = withContext(Dispatchers.IO) { ProblemReport.tvLog(context) }
+                            val saved = library.sendLog(text)
+                            sendingLog = false
+                            message = "Send Log to Computer" to if (saved) {
+                                "Log sent to ${c.name}. Use Help → Report a Problem… there to send it."
+                            } else {
+                                "The log could not be sent. Check that LuxTunes is open on ${c.name}."
+                            }
+                        }
+                    }
+                }
             }
             SettingRow("About", "Version, privacy, and licenses", null, focus, "about") { nav.go(TvPage.About) }
         }

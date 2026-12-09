@@ -4,7 +4,6 @@ import android.content.Context
 import android.content.Intent
 import android.media.MediaScannerConnection
 import android.net.ConnectivityManager
-import android.util.Log
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -224,7 +223,7 @@ object Podcasts {
             _episodeDates.value = db.episodeDates()
             _version.value++
         } catch (e: Exception) {
-            Log.w(TAG, "couldn't read the podcasts: $e")
+            AppLog.w(TAG, "couldn't read the podcasts: $e")
         }
     }
 
@@ -286,6 +285,7 @@ object Podcasts {
             } catch (e: Stopped) {
                 throw e
             } catch (e: Exception) {
+                AppLog.w(TAG, "could not subscribe: ${message(e)}")
                 finish("Could not subscribe.", Report("Could not subscribe", message(e)))
                 return@start
             }
@@ -296,6 +296,7 @@ object Podcasts {
             if (url !in db.libraryFeeds().mapNotNull { it["url"] as? String }) db.setPodcastSubscription(url, "subscribe", feed.title)
             repo!!.podcastsChanged()
             reload()
+            AppLog.i(TAG, "subscribed to “${feed.title}”: ${feed.episodes.size} episodes listed")
             val newest = feed.episodes.firstOrNull { it.guid !in known }
             if (newest == null) {
                 finish("Subscribed to “${feed.title}”.", null)
@@ -367,11 +368,13 @@ object Podcasts {
                     throw e
                 } catch (e: Exception) {
                     val text = message(e)
+                    AppLog.w(TAG, "could not check “${info.title}”: $text")
                     db.savePhoneFeed(info.url, null, null, null, null, now(), text)
                     problems += "${info.title}: $text"
                 }
             }
             reload()
+            AppLog.i(TAG, "checked ${list.size} podcasts: ${wanted.size} new episodes")
             problems += downloadAll(wanted)
             val got = wanted.size - problems.count { it.startsWith("\u0001") }
             val clean = problems.map { it.removePrefix("\u0001") }
@@ -473,7 +476,10 @@ object Podcasts {
                         when {
                             cancelling -> throw Stopped()
                             skipCurrent -> stopped++
-                            else -> problems += "${e.title}: ${message(x)}"
+                            else -> {
+                                AppLog.w(TAG, "download failed (“${info.title}”): ${message(x)}")
+                                problems += "${e.title}: ${message(x)}"
+                            }
                         }
                     }
                 } finally {
@@ -482,6 +488,7 @@ object Podcasts {
             }
         } catch (x: Stopped) {
             _queue.value = emptyList()
+            AppLog.i(TAG, "downloads cancelled after $got")
             finish(if (got > 0) "${plural(got, "episode")} downloaded, then cancelled." else "Download cancelled.", null)
             return
         }
@@ -542,7 +549,7 @@ object Podcasts {
             } catch (e: Stopped) {
                 finish("Cancelled.", null)
             } catch (e: Exception) {
-                Log.w(TAG, "podcast job failed", e)
+                AppLog.w(TAG, "podcast job failed", e)
                 finish("Something went wrong.", Report("Podcasts", message(e)))
             } finally {
                 connection = null
@@ -592,6 +599,7 @@ object Podcasts {
                 throw x
             } catch (x: Exception) {
                 if (cancelling) throw Stopped()
+                AppLog.w(TAG, "download failed (“${feed.title}”): ${message(x)}")
                 problems += "\u0001${e.title}: ${message(x)}"
             }
         }
@@ -662,6 +670,7 @@ object Podcasts {
         r.db.savePhoneEpisodes(feed.url, listOf(e))
         r.db.setEpisodeTrack(feed.url, e.guid, id)
         r.addDownloaded(row)
+        AppLog.i(TAG, "downloaded an episode of “${feed.title}” (.$ext, ${target.length() / 1024} KB)")
         appContext?.let { SponsorScan.downloaded(it) }      // looked through for sponsor segments right away
         markFresh(feed.url, id)
         reload()
@@ -703,7 +712,7 @@ object Podcasts {
         } catch (e: Stopped) {
             throw e
         } catch (e: Exception) {
-            Log.i(TAG, "no cover for $dir: $e")
+            AppLog.i(TAG, "no cover for $dir: $e")
             null
         }
     }

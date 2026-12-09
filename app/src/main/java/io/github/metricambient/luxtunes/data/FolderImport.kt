@@ -39,7 +39,7 @@ object FolderImport {
             target.delete()
             throw java.io.IOException("the copy of ${file.name} came out the wrong size")
         }
-        if (!file.delete()) android.util.Log.w("FolderImport", "copied ${file.path} but couldn't delete it")
+        if (!file.delete()) AppLog.w("FolderImport", "copied ${file.path} but couldn't delete it")
     }
 
     /** One folder or file name (LuxTunes' organize.safe_name). */

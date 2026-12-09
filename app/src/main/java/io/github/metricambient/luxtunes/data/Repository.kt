@@ -3,7 +3,6 @@ package io.github.metricambient.luxtunes.data
 import android.content.Context
 import android.media.MediaScannerConnection
 import android.net.Uri
-import android.util.Log
 import coil.imageLoader
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -201,7 +200,7 @@ class Repository(private val context: Context, private val prefs: Prefs, private
             try {
                 WifiSync.afterRefresh(context, folder, synced = db.meta("imported_stamp") != stamp)
             } catch (e: Exception) {
-                Log.w(TAG, "Wi-Fi sync pairing files: $e")
+                AppLog.w(TAG, "Wi-Fi sync pairing files: $e")
             }
             // Moved off a removed SD card, and now it's back with its library: offer it again.
             val s = prefs.current
@@ -209,8 +208,10 @@ class Repository(private val context: Context, private val prefs: Prefs, private
                 _storageNews.value = StorageNews.CARD_BACK
             }
         } catch (e: Exception) {
-            Log.e(TAG, "refresh failed", e)
+            AppLog.e(TAG, "refresh failed", e)
             publish(_state.value.folder, "Could not read the LuxTunes folder: ${e.message}")
+        } finally {
+            AppLog.Sync.endUpdate()                 // the sync log a sync by cable opened (if any) ends here
         }
     }
 
@@ -371,7 +372,7 @@ class Repository(private val context: Context, private val prefs: Prefs, private
             list
         }
     } catch (e: Exception) {
-        Log.w(TAG, "couldn't read the saved Radio Mixes in library.db: $e")
+        AppLog.w(TAG, "couldn't read the saved Radio Mixes in library.db: $e")
         null
     }
 
@@ -390,7 +391,7 @@ class Repository(private val context: Context, private val prefs: Prefs, private
             if (oldId != null && newId != null && oldId != newId) {
                 // Synced from a different computer library: plays recorded for the
                 // old one must not be sent to this one.
-                Log.i(TAG, "library changed ($oldId -> $newId): dropping pending changes")
+                AppLog.Sync.noteSync("synced from a different library: changes not sent yet are dropped")
                 db.clearPending()
                 db.deletePositions(places.keys.toList())
                 places.clear()
@@ -412,7 +413,7 @@ class Repository(private val context: Context, private val prefs: Prefs, private
                 it.state == PlaylistEdit.DELIVERED && it.action == "create" && it.id.uppercase() !in inLibrary
             }
             if (missing.isNotEmpty()) {
-                Log.w(TAG, "${missing.size} playlists made on the phone aren't in library.db: sending them again")
+                AppLog.w(TAG, "${missing.size} playlists made on the phone aren't in library.db: sending them again")
                 db.setEditStates(missing.map { it.id }, PlaylistEdit.NEW)
             }
             db.dropDeliveredEdits()
@@ -488,7 +489,7 @@ class Repository(private val context: Context, private val prefs: Prefs, private
             if (removeDuplicateEpisodes(folder)) libraryTracks = withPhoneTracks(db.loadTracks())
             coverThere.clear()                       // the sync may have added or replaced covers
             context.imageLoader.memoryCache?.clear()  // …so pictures are loaded again
-            Log.i(TAG, "imported library.db: ${libraryTracks.size} songs, synced ${info["synced_at"]}")
+            AppLog.Sync.noteSync("new library.db taken in: ${libraryTracks.size} items, format ${info["format_version"]}, synced ${info["synced_at"]}")
             Podcasts.reload()
         } finally {
             copy.delete()
@@ -531,7 +532,7 @@ class Repository(private val context: Context, private val prefs: Prefs, private
         if (!consumed) return
         val remainder = Remainder.parse(text)
         if (remainder == null) {
-            Log.w(TAG, "changes.json changed but couldn't be read; leaving it")
+            AppLog.w(TAG, "changes.json changed but couldn't be read; leaving it")
             return
         }
         val sent = pending.values.filter { it.sentPlays > 0 || it.sentSkips > 0 || it.sentRating != null }
@@ -565,7 +566,7 @@ class Repository(private val context: Context, private val prefs: Prefs, private
             PlaylistEdit.DELIVERED,
         )
         db.setMeta("changes_text", text)
-        Log.i(TAG, "LuxTunes took the changes for ${sent.size} songs and ${arrived.size} playlists")
+        AppLog.Sync.noteSync("LuxTunes took the changes: ${sent.size} songs, ${arrived.size} playlists, ${editsArrived.size} edits")
     }
 
     /** Write changes.json; on failure the changes stay in the app's database for next time. */
@@ -574,7 +575,7 @@ class Repository(private val context: Context, private val prefs: Prefs, private
             writeChangesFile(folder)
             changesError = null
         } catch (e: Exception) {
-            Log.e(TAG, "couldn't write changes.json", e)
+            AppLog.e(TAG, "couldn't write changes.json", e)
             changesError = e.message ?: e.javaClass.simpleName
         }
     }
@@ -637,7 +638,7 @@ class Repository(private val context: Context, private val prefs: Prefs, private
             if (file.readText() != text) throw java.io.IOException("changes.json did not save correctly")
             db.setMeta("changes_text", text)
             changesWritten = System.currentTimeMillis()
-            Log.i(TAG, "wrote changes.json: ${entries.size} songs")
+            AppLog.i(TAG, "wrote changes.json: ${entries.size} songs")
             // Tell Android's media index, so the computer sees the new size and contents.
             MediaScannerConnection.scanFile(context, arrayOf(file.path), null, null)
         }
@@ -1151,7 +1152,7 @@ class Repository(private val context: Context, private val prefs: Prefs, private
                 for (id in ids) {
                     val t = byId[id] ?: continue
                     val file = LuxFolder.insideStrict(folder, t.path) ?: continue
-                    if (file.exists() && !file.delete()) Log.w(TAG, "couldn't delete ${file.path}")
+                    if (file.exists() && !file.delete()) AppLog.w(TAG, "couldn't delete ${file.path}")
                     else MediaScannerConnection.scanFile(context, arrayOf(file.path), null, null)
                 }
                 db.deleteTracks(ids)
@@ -1219,7 +1220,7 @@ class Repository(private val context: Context, private val prefs: Prefs, private
                     val changed = if (moving) arrayOf(target.path, file.path) else arrayOf(target.path)
                     MediaScannerConnection.scanFile(context, changed, null, null)
                 } catch (e: Exception) {
-                    Log.w(TAG, "couldn't ${if (moving) "move" else "copy"} ${file.path}", e)
+                    AppLog.w(TAG, "couldn't ${if (moving) "move" else "copy"} ${file.path}", e)
                     failed++
                     continue
                 }
@@ -1352,14 +1353,14 @@ class Repository(private val context: Context, private val prefs: Prefs, private
         if (gone.isEmpty()) return
         for (id in gone) {
             val file = LuxFolder.insideStrict(folder, byId[id]?.path) ?: continue
-            if (file.exists() && !file.delete()) Log.w(TAG, "couldn't remove ${file.path}")
+            if (file.exists() && !file.delete()) AppLog.w(TAG, "couldn't remove ${file.path}")
             else MediaScannerConnection.scanFile(context, arrayOf(file.path), null, null)
         }
         db.deleteTracks(gone)
         db.deletePositions(gone)
         for (id in gone) places.remove(id)
         libraryTracks = libraryTracks.filter { it.id !in gone }
-        Log.i(TAG, "Podcast Settings removed ${gone.size} episodes downloaded on the phone")
+        AppLog.i(TAG, "Podcast Settings removed ${gone.size} episodes downloaded on the phone")
     }
 
     /**
@@ -1398,13 +1399,13 @@ class Repository(private val context: Context, private val prefs: Prefs, private
             }
             db.setEpisodeTrack(feed, guid, theirs)
             val file = LuxFolder.insideStrict(folder, row["path"] as? String)
-            if (file != null && file.exists() && !file.delete()) Log.w(TAG, "couldn't remove ${file.path}")
+            if (file != null && file.exists() && !file.delete()) AppLog.w(TAG, "couldn't remove ${file.path}")
             else if (file != null) MediaScannerConnection.scanFile(context, arrayOf(file.path), null, null)
             gone += id
         }
         if (gone.isEmpty()) return false
         db.deleteTracks(gone)
-        Log.i(TAG, "removed ${gone.size} podcast episodes downloaded on the phone: LuxTunes' copies of them are on the phone now")
+        AppLog.i(TAG, "removed ${gone.size} podcast episodes downloaded on the phone: LuxTunes' copies of them are on the phone now")
         return true
     }
 

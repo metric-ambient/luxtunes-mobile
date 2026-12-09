@@ -2,7 +2,9 @@ package io.github.metricambient.luxtunes.tv
 
 import android.content.Context
 import io.github.metricambient.luxtunes.data.LibrarySource
+import io.github.metricambient.luxtunes.data.ProblemReport
 import io.github.metricambient.luxtunes.data.Repository
+import io.github.metricambient.luxtunes.tv.remote.RemoteServer
 import io.github.metricambient.luxtunes.tv.streaming.StreamingLibrary
 import io.github.metricambient.luxtunes.tv.streaming.TvPairing
 import kotlinx.coroutines.MainScope
@@ -31,6 +33,13 @@ object TvSources {
             }
             repository.source = next
             _current.value = next
+        }
+        // Report a Problem (Send Log to Computer): the computer, this TV, and the phones it knows are taken out.
+        ProblemReport.extraWords = {
+            val words = HashMap<String, String>()
+            TvPairing.paired.value?.let { words[it.name] = "<computer>" }
+            RemoteServer.remembered.value.forEach { words[it.name] = "<device>" }
+            words
         }
         use(TvPairing.paired.value)         // at once, before the player asks for anything
         MainScope().launch { TvPairing.paired.collect { use(it) } }

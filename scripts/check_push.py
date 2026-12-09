@@ -31,7 +31,7 @@ import subprocess
 import sys
 
 # The project's own files: the top-level folders, and the single files at the top.
-ALLOWED_FOLDERS = ("app/", "gradle/", "scripts/", ".github/", ".githooks/")
+ALLOWED_FOLDERS = ("app/", "gradle/", "scripts/", ".github/", ".githooks/", "release-notes/")
 ALLOWED_FILES = ("README.md", "LICENSE", ".gitignore", "build.gradle.kts", "settings.gradle.kts",
                  "gradle.properties", "gradlew", "gradlew.bat")
 

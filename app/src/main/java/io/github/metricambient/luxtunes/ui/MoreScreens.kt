@@ -408,7 +408,10 @@ private val HELP: List<Pair<String, String>> = listOf(
         "• No album art: art arrives with the sync; until then, the art inside the song file is used.\n" +
         "• The app can't see the library: Settings → Library & Sync → Change Library Location.\n" +
         "• Took the SD card out and now sync to internal storage: the app switches to the library there by " +
-        "itself, and offers the card again if you put it back.",
+        "itself, and offers the card again if you put it back.\n\n" +
+        "Still stuck? Settings → Report a Problem sends the app's logs by e-mail. You see the whole " +
+        "report first, with song names, folders, device names, and addresses taken out, and you can " +
+        "add what happened. The app keeps its logs on the phone and never sends them by itself.",
 )
 
 /** Settings → Help: short guides; tap one to open it. */

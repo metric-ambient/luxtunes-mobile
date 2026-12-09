@@ -2,7 +2,6 @@ package io.github.metricambient.luxtunes.tv.streaming
 
 import android.content.Context
 import android.net.Uri
-import android.util.Log
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.datasource.okhttp.OkHttpDataSource
@@ -13,6 +12,7 @@ import coil.fetch.Fetcher
 import coil.fetch.SourceResult
 import coil.request.ImageRequest
 import coil.request.Options
+import io.github.metricambient.luxtunes.data.AppLog
 import io.github.metricambient.luxtunes.data.LibrarySource
 import io.github.metricambient.luxtunes.data.SourceFolder
 import io.github.metricambient.luxtunes.data.SourcePlaylist
@@ -132,6 +132,7 @@ class StreamingLibrary(context: Context, val computer: PairedComputer) : Library
                             val json = JSONObject(text)
                             if (!json.optBoolean("unchanged", false)) {
                                 take(json)
+                                AppLog.i("TvStreaming", "library from the computer: ${byId.size} items, ${_playlists.value.size} playlists")
                                 runCatching {
                                     val part = File(cacheFile.path + ".part")
                                     part.writeText(text)
@@ -141,10 +142,17 @@ class StreamingLibrary(context: Context, val computer: PairedComputer) : Library
                             _status.value = Status.Ready
                             sendEvents()
                         }
-                        403 -> _status.value = Status.Forgotten
-                        else -> _status.value = Status.Failed("library $code")
+                        403 -> {
+                            AppLog.w("TvStreaming", "the computer no longer accepts this TV (403)")
+                            _status.value = Status.Forgotten
+                        }
+                        else -> {
+                            AppLog.w("TvStreaming", "library answer $code")
+                            _status.value = Status.Failed("library $code")
+                        }
                     }
                 } catch (e: Exception) {
+                    AppLog.w("TvStreaming", "could not reach the computer: $e")
                     _status.value = failure(e)
                 }
             }
@@ -174,6 +182,26 @@ class StreamingLibrary(context: Context, val computer: PairedComputer) : Library
         _playlists.value = _playlists.value.map { if (it.id == id) it.copy(trackIds = it.trackIds + ids) else it }
         madeHere[id]?.let { (p, at) -> madeHere[id] = p.copy(trackIds = p.trackIds + ids) to at }
         add(JSONObject().put("type", "playlist_add").put("playlist", id).put("items", JSONArray(ids)))
+    }
+
+    /** Whether LuxTunes on the computer keeps a log the TV sends (for Report a Problem there). */
+    val takesLog: Boolean get() = "log" in features
+
+    /**
+     * Send the TV's log (cleaned already) to the computer: at most 1,000,000 characters, the
+     * end when it is longer. True when the computer kept it.
+     */
+    suspend fun sendLog(text: String): Boolean = withContext(Dispatchers.IO) {
+        val body = JSONObject().put("text", text.takeLast(1_000_000)).toString()
+            .toRequestBody("application/json; charset=utf-8".toMediaType())
+        try {
+            client.newCall(Request.Builder().url("$base/log").post(body).build()).execute().use { r ->
+                r.code == 200 && runCatching { JSONObject(r.body?.string().orEmpty()).optBoolean("saved") }.getOrDefault(false)
+            }
+        } catch (e: IOException) {
+            AppLog.w("TvStreaming", "log not sent: $e")
+            false
+        }
     }
 
     /** Whether LuxTunes on the computer also takes renamed and deleted playlists, and songs taken out. */
@@ -209,8 +237,10 @@ class StreamingLibrary(context: Context, val computer: PairedComputer) : Library
             try {
                 if (get("$base/hello").first == 403) _status.value = Status.Forgotten
             } catch (e: SSLException) {
+                AppLog.w("TvStreaming", "playing stopped, the computer refused the connection: $e")
                 _status.value = Status.Forgotten
             } catch (e: IOException) {
+                AppLog.w("TvStreaming", "playing stopped, the computer is not answering: $e")
                 _status.value = Status.Stopped
             }
         }
@@ -458,7 +488,7 @@ class StreamingLibrary(context: Context, val computer: PairedComputer) : Library
                     else -> return
                 }
             } catch (e: Exception) {
-                Log.i("TvStreaming", "events not sent: $e")
+                AppLog.i("TvStreaming", "events not sent: $e")
                 return              // kept; sent with the next event or the next refresh
             }
         }
