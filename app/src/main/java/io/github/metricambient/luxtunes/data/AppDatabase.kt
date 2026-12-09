@@ -48,7 +48,7 @@ data class PlaylistEdit(
  * (`playlist_edits`). The copy is replaced whenever LuxTunes writes a new
  * library.db; the other two only shrink once LuxTunes has taken the changes.
  */
-class AppDatabase(context: Context) : SQLiteOpenHelper(context, "app.db", null, 12) {
+class AppDatabase(context: Context) : SQLiteOpenHelper(context, "app.db", null, 13) {
 
     override fun onCreate(db: SQLiteDatabase) {
         createLibraryTables(db)
@@ -117,6 +117,12 @@ class AppDatabase(context: Context) : SQLiteOpenHelper(context, "app.db", null, 
         if (oldVersion < 12) {
             // LuxTunes 0.9.9: playlist folders. Take library.db in again.
             createFolderTables(db)
+            db.delete("meta", "key = ?", arrayOf("imported_stamp"))
+        }
+        if (oldVersion < 13) {
+            // "Part of a gapless album" (no crossfade between its songs). Take library.db in again.
+            addColumn(db, "tracks", "part_of_gapless_album")
+            addColumn(db, "phone_tracks", "part_of_gapless_album")
             db.delete("meta", "key = ?", arrayOf("imported_stamp"))
         }
     }
@@ -856,7 +862,7 @@ class AppDatabase(context: Context) : SQLiteOpenHelper(context, "app.db", null, 
             "bookmarkable", "bookmark_time", "skip_when_shuffling", "start_time", "stop_time",
             "volume_adjustment", "show", "season", "episode_number", "sort_name", "sort_artist",
             "sort_album", "sort_album_artist", "sort_composer", "enabled", "bpm", "kind", "purchased",
-            "equalizer", "synced_lyrics", "featured_artist", "artists",
+            "equalizer", "synced_lyrics", "featured_artist", "artists", "part_of_gapless_album",
         )
     }
 }

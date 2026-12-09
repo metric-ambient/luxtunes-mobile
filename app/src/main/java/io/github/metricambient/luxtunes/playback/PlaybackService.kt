@@ -43,6 +43,10 @@ import kotlinx.coroutines.withTimeoutOrNull
 import io.github.metricambient.luxtunes.LuxTunesApp
 import io.github.metricambient.luxtunes.R
 import io.github.metricambient.luxtunes.data.HeardThisSession
+import io.github.metricambient.luxtunes.ui.Notice
+import io.github.metricambient.luxtunes.data.Podcasts
+import io.github.metricambient.luxtunes.data.SkipSegment
+import io.github.metricambient.luxtunes.data.SponsorSkips
 import io.github.metricambient.luxtunes.data.Shuffle
 import io.github.metricambient.luxtunes.data.RadioMix
 import io.github.metricambient.luxtunes.data.ReplayGain
@@ -130,6 +134,7 @@ class PlaybackService : MediaLibraryService() {
         exo = buildPlayer(processor, main = true)
         exo.addListener(counter)
         exo.addListener(sound)
+        exo.addListener(sponsors)
         focus = AudioFocusKeeper(this, exo, { app.prefs.current }) { on ->
             ducked = on
             if (fadeStart == 0L && sleepFadeStart == 0L) exo.volume = volumeFor(trackOf(exo.currentMediaItem))
@@ -249,7 +254,74 @@ class PlaybackService : MediaLibraryService() {
         if (t == null || !remembersPlace(t)) return
         val at = repository.resumePosition(t) - t.startTime
         val length = (if (t.stopTime > 0) t.stopTime else t.totalTime) - t.startTime
-        if (at > 2_000 && (length <= 0 || at < length - 10_000)) exo.seekTo(at)
+        if (at > 2_000 && (length <= 0 || at < length - 10_000)) {
+            quietSeek = true
+            exo.seekTo(at)
+        }
+    }
+
+    // ---- Sponsor segments in podcasts (Settings → Playback) ---------------------------------
+
+    private var segmentsFor: String? = null             // the episode the marks below are for
+    private val passed = HashSet<Int>()                 // segments skipped, or sought into, in this play
+    private var quietSeek = false                       // the next seek is the app's own, not the listener's
+
+    /** The playing podcast episode's sponsor segments (none for anything else, or with the setting off). */
+    private fun sponsorSegments(t: Track?): List<SkipSegment> =
+        if (t == null || t.mediaKind != "podcast" || !app.prefs.current.skipSponsors) emptyList() else SponsorSkips.segmentsOf(t)
+
+    /** Reaching a segment jumps to its end, once per segment each time the episode plays. */
+    private fun checkSponsors() {
+        val t = trackOf(exo.currentMediaItem) ?: return
+        if (t.id != segmentsFor) { segmentsFor = t.id; passed.clear() }
+        val segments = sponsorSegments(t)
+        if (segments.isEmpty()) return
+        val at = exo.currentPosition + t.startTime          // segments count from the file's start
+        for ((i, s) in segments.withIndex()) {
+            if (i in passed || at < s.startMs || at >= s.endMs - 500) continue
+            passed += i
+            quietSeek = true
+            exo.seekTo(s.endMs - t.startTime)
+            val message = "Skipped a sponsor segment (${clock(s.endMs - s.startMs)})."
+            if (Device.IS_TV) android.widget.Toast.makeText(this, message, android.widget.Toast.LENGTH_SHORT).show()
+            else Notice.show(message)
+            return
+        }
+    }
+
+    private fun clock(ms: Long): String {
+        val seconds = (ms + 500) / 1000
+        return "%d:%02d".format(seconds / 60, seconds % 60)
+    }
+
+    private val sponsorWatch = object : Runnable {
+        override fun run() {
+            handler.removeCallbacks(this)
+            checkSponsors()
+            if (exo.isPlaying) handler.postDelayed(this, 250)
+        }
+    }
+
+    private val sponsors = object : Player.Listener {
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            segmentsFor = mediaItem?.mediaId
+            passed.clear()
+            handler.post(sponsorWatch)
+        }
+
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            if (isPlaying) handler.post(sponsorWatch)
+        }
+
+        /** A seek by the listener into a segment: it plays this time. */
+        override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
+            if (reason != Player.DISCONTINUITY_REASON_SEEK) return
+            if (quietSeek) { quietSeek = false; return }
+            val t = trackOf(exo.currentMediaItem) ?: return
+            if (t.id != segmentsFor) { segmentsFor = t.id; passed.clear() }
+            val at = newPosition.positionMs + t.startTime
+            sponsorSegments(t).forEachIndexed { i, s -> if (at >= s.startMs && at < s.endMs) passed += i }
+        }
     }
 
     private fun saveQueue() {
@@ -326,7 +398,7 @@ class PlaybackService : MediaLibraryService() {
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
-            if (isPlaying) exo.currentMediaItem?.mediaId?.let(HeardThisSession::add)
+            if (isPlaying) exo.currentMediaItem?.mediaId?.let { HeardThisSession.add(it); Podcasts.played(it) }
             else if (exo.playbackState != Player.STATE_ENDED) notePlace(flush = true)    // paused: where you stopped
         }
 
@@ -696,10 +768,30 @@ class PlaybackService : MediaLibraryService() {
         val now = exo.currentMediaItem ?: return
         val next = exo.getMediaItemAt(exo.nextMediaItemIndex)
         if (trackOf(now)?.isVideo == true || trackOf(next)?.isVideo == true) return
+        // Two songs of the same gapless album (a live album, a continuous mix): no fade, straight on.
+        if (gaplessPair(trackOf(now), trackOf(next))) return
         val left = ((duration - exo.currentPosition) / exo.playbackParameters.speed).toLong()
         val wanted = s.crossfadeSeconds * 1000L
         if (left > wanted || left < 400) return
         startCrossfade(now, min(wanted, left))
+    }
+
+    /**
+     * Both songs are marked "Part of a gapless album" and are on the same album (by name, and
+     * album artist or else artist, ignoring case; the album named).
+     */
+    private fun gaplessPair(a: Track?, b: Track?): Boolean {
+        if (a == null || b == null || !gapless(a) || !gapless(b)) return false
+        fun albumArtist(t: Track) = t.albumArtist.ifBlank { t.artist }
+        return a.album.isNotBlank() && a.album.equals(b.album, ignoreCase = true) &&
+            albumArtist(a).equals(albumArtist(b), ignoreCase = true)
+    }
+
+    private fun gapless(t: Track): Boolean = when (val v = t.raw["part_of_gapless_album"]) {
+        is Number -> v.toLong() == 1L
+        is String -> v.trim() == "1"
+        is Boolean -> v
+        else -> false
     }
 
     private fun startCrossfade(item: MediaItem, length: Long) {
