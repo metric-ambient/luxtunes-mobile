@@ -52,26 +52,33 @@ object SponsorFinder {
      * grew since the frame before.
      */
     class Fingerprinter {
-        private val ring = FloatArray(FRAME)
-        private var filled = 0               // samples taken in all
+        // The last FRAME samples, kept twice over (at i and i + FRAME), so a frame is one run.
+        private val ring = FloatArray(FRAME * 2)
+        private var at = 0                   // where the next sample goes (0 until FRAME)
+        private var filled = 0               // samples taken, up to FRAME
         private var sinceFrame = 0
         private val window = FloatArray(FRAME) { (0.5 - 0.5 * cos(2 * PI * it / (FRAME - 1))).toFloat() }
-        private val re = DoubleArray(FFT)
-        private val im = DoubleArray(FFT)
         private val bandOf = bandLimits()
-        private var last: DoubleArray? = null
+        private val fft = RealFft(FFT)
+        private val power = DoubleArray(FFT / 2 + 1)
+        private val bands = DoubleArray(BANDS)
+        private var diffs = DoubleArray(BANDS - 1)
+        private var before = DoubleArray(BANDS - 1)
+        private var first = true
         private var out = IntArray(1 shl 14)
         private var count = 0
 
         fun add(samples: FloatArray, n: Int = samples.size) {
             for (i in 0 until n) {
-                ring[filled % FRAME] = samples[i]
-                filled++
-                if (filled >= FRAME) {
-                    if (filled == FRAME || ++sinceFrame == HOP) {
-                        sinceFrame = 0
-                        frame()
-                    }
+                val v = samples[i]
+                ring[at] = v
+                ring[at + FRAME] = v
+                if (++at == FRAME) at = 0
+                if (filled < FRAME) {
+                    if (++filled == FRAME) frame()
+                } else if (++sinceFrame == HOP) {
+                    sinceFrame = 0
+                    frame()
                 }
             }
         }
@@ -80,28 +87,86 @@ object SponsorFinder {
         fun result(): IntArray = out.copyOf(count)
 
         private fun frame() {
-            val start = filled % FRAME          // the oldest sample in the ring
-            for (i in 0 until FRAME) {
-                re[i] = (ring[(start + i) % FRAME] * window[i]).toDouble()
-                im[i] = 0.0
-            }
-            java.util.Arrays.fill(re, FRAME, FFT, 0.0)
-            java.util.Arrays.fill(im, FRAME, FFT, 0.0)
-            fft(re, im)
-            val bands = DoubleArray(BANDS)
+            val input = fft.input
+            for (i in 0 until FRAME) input[i] = (ring[at + i] * window[i]).toDouble()   // `at`: the oldest sample
+            fft.power(power, bandOf[0], bandOf[2 * BANDS - 1])
             for (k in 0 until BANDS) {
                 var sum = 0.0
-                for (b in bandOf[k] until bandOf[k + BANDS]) sum += re[b] * re[b] + im[b] * im[b]
+                for (b in bandOf[k] until bandOf[k + BANDS]) sum += power[b]
                 bands[k] = sum
             }
-            val diffs = DoubleArray(BANDS - 1) { bands[it] - bands[it + 1] }
-            val before = last
-            last = diffs
-            if (before == null) return
+            for (k in 0 until BANDS - 1) diffs[k] = bands[k] - bands[k + 1]
+            val was = before
+            before = diffs
+            diffs = was
+            if (first) { first = false; return }
             var v = 0
-            for (k in 0 until BANDS - 1) if (diffs[k] > before[k]) v = v or (1 shl (31 - k))
+            for (k in 0 until BANDS - 1) if (before[k] > was[k]) v = v or (1 shl (31 - k))
             if (count == out.size) out = out.copyOf(out.size * 2)
             out[count++] = v
+        }
+    }
+
+    /**
+     * The power spectrum of `n` real samples (zero beyond what is put in `input`), worked out as
+     * a complex FFT of half the size: the even samples as the real part, the odd ones as the
+     * imaginary part, then split apart. Twiddles and the bit-reversed order are made once.
+     */
+    internal class RealFft(private val n: Int) {
+        val input = DoubleArray(n)
+        private val m = n / 2
+        private val re = DoubleArray(m)
+        private val im = DoubleArray(m)
+        private val cosM = DoubleArray(m / 2) { cos(-2 * PI * it / m) }
+        private val sinM = DoubleArray(m / 2) { sin(-2 * PI * it / m) }
+        private val cosN = DoubleArray(m + 1) { cos(-2 * PI * it / n) }
+        private val sinN = DoubleArray(m + 1) { sin(-2 * PI * it / n) }
+        private val reversed = IntArray(m).also { r ->
+            var bits = 0
+            while ((1 shl bits) < m) bits++
+            for (i in 0 until m) r[i] = Integer.reverse(i) ushr (32 - bits)
+        }
+
+        /** |X[k]|² for k in [from, until) into `power`. */
+        fun power(power: DoubleArray, from: Int, until: Int) {
+            for (j in 0 until m) {
+                val r = reversed[j]
+                re[r] = input[2 * j]
+                im[r] = input[2 * j + 1]
+            }
+            var len = 2
+            while (len <= m) {
+                val half = len / 2
+                val step = m / len
+                var i = 0
+                while (i < m) {
+                    var t = 0
+                    for (k in 0 until half) {
+                        val a = i + k
+                        val b = a + half
+                        val c = cosM[t]
+                        val s = sinM[t]
+                        val xr = re[b] * c - im[b] * s
+                        val xi = re[b] * s + im[b] * c
+                        re[b] = re[a] - xr; im[b] = im[a] - xi
+                        re[a] += xr; im[a] += xi
+                        t += step
+                    }
+                    i += len
+                }
+                len = len shl 1
+            }
+            for (k in from until until) {
+                val j = if (k == 0) 0 else m - k
+                val kk = if (k == m) 0 else k
+                val er = (re[kk] + re[j]) * 0.5
+                val ei = (im[kk] - im[j]) * 0.5
+                val orr = (im[kk] + im[j]) * 0.5
+                val oi = -(re[kk] - re[j]) * 0.5
+                val xr = er + cosN[k] * orr - sinN[k] * oi
+                val xi = ei + cosN[k] * oi + sinN[k] * orr
+                power[k] = xr * xr + xi * xi
+            }
         }
     }
 
@@ -125,45 +190,6 @@ object SponsorFinder {
             limits[k + BANDS] = maxOf(from + 1, searchsorted(edges[k + 1]))
         }
         return limits
-    }
-
-    /** In-place radix-2 FFT (size a power of two). */
-    private fun fft(re: DoubleArray, im: DoubleArray) {
-        val n = re.size
-        var j = 0
-        for (i in 1 until n) {
-            var bit = n shr 1
-            while (j and bit != 0) { j = j xor bit; bit = bit shr 1 }
-            j = j xor bit
-            if (i < j) {
-                var t = re[i]; re[i] = re[j]; re[j] = t
-                t = im[i]; im[i] = im[j]; im[j] = t
-            }
-        }
-        var len = 2
-        while (len <= n) {
-            val angle = -2 * PI / len
-            val wr = cos(angle)
-            val wi = sin(angle)
-            var i = 0
-            while (i < n) {
-                var cr = 1.0
-                var ci = 0.0
-                for (k in 0 until len / 2) {
-                    val a = i + k
-                    val b = a + len / 2
-                    val xr = re[b] * cr - im[b] * ci
-                    val xi = re[b] * ci + im[b] * cr
-                    re[b] = re[a] - xr; im[b] = im[a] - xi
-                    re[a] += xr; im[a] += xi
-                    val nr = cr * wr - ci * wi
-                    ci = cr * wi + ci * wr
-                    cr = nr
-                }
-                i += len
-            }
-            len = len shl 1
-        }
     }
 
     // ---- Repeated audio ---------------------------------------------------------------------

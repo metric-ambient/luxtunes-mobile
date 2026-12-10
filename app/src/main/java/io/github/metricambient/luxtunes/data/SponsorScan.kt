@@ -32,8 +32,9 @@ import java.nio.ByteOrder
 import kotlin.coroutines.coroutineContext
 
 /**
- * Looks through podcast episodes on the phone that LuxTunes has not looked through yet, for
- * sponsor segments ([SponsorFinder]), whenever the battery is not low and Skip Sponsored is on.
+ * Looks through podcast episodes downloaded on the phone that LuxTunes has not looked through
+ * yet, for sponsor segments ([SponsorFinder]), whenever the battery is not low and Skip
+ * Sponsored is on (LuxTunes looks through the episodes it syncs).
  * Each episode's result is kept as soon as it is done, and fingerprints are kept in the cache,
  * so stopping and starting again carries on where it was.
  */
@@ -84,7 +85,8 @@ class SponsorScanJob : JobService() {
 
 object SponsorScan {
     private const val TAG = "SponsorScan"
-    private const val COMPARED = 80            // the newest podcast episodes compared with each other
+    private const val SAME_SHOW = 30           // the newest episodes of the same podcasts compared with
+    private const val OTHER_SHOWS = 10         // and the newest of other podcasts (ads shared across shows)
 
     /** How far it is: steps done of all (reading episodes, then looking through the new ones), and what it is doing. */
     data class Progress(val done: Int, val total: Int, val text: String)
@@ -134,7 +136,9 @@ object SponsorScan {
 
     /** Whether there is anything to look through now. */
     fun waiting(app: LuxTunesApp): Boolean =
-        on && app.repository.state.value.allTracks.any { it.mediaKind == "podcast" && SponsorSkips.needsLook(it.id) }
+        on && app.repository.state.value.allTracks.any {
+            it.mediaKind == "podcast" && it.id.uppercase() in app.repository.phoneOnly && SponsorSkips.needsLook(it.id)
+        }
 
     /** Looks through what waits. True when all is done (or nothing can be done now, or it was stopped). */
     suspend fun run(app: LuxTunesApp): Boolean {
@@ -170,16 +174,23 @@ object SponsorScan {
         val library = repo.state.value
         if (!library.loaded) return true
         val podcasts = library.allTracks.filter { it.mediaKind == "podcast" && repo.fileOf(it)?.isFile == true }
-        val fresh = podcasts.filter { SponsorSkips.needsLook(it.id) }
+        // Only episodes downloaded on the phone: LuxTunes looks through the ones it syncs.
+        val downloaded = repo.phoneOnly
+        val own = podcasts.filter { it.id.uppercase() in downloaded }
+        val fresh = own.filter { SponsorSkips.needsLook(it.id) }
         if (fresh.isEmpty()) return true
         // New episodes can show that audio in an older one repeats: the phone's own results are
         // worked out again too (from the kept fingerprints).
         val freshIds = fresh.mapTo(HashSet()) { it.id }
-        val again = podcasts.filter { it.id !in freshIds && SponsorSkips.isMine(it.id) }
+        val again = own.filter { it.id !in freshIds && SponsorSkips.isMine(it.id) }
         val targets = fresh + again
+        // Compared with: the newest episodes of the same podcasts first, then the newest of others.
         fun dateOf(t: Track) = (t.raw["release_date"] as? String) ?: (t.raw["date_added"] as? String) ?: ""
-        val newest = podcasts.sortedByDescending { dateOf(it) }.take(COMPARED)
-        val compared = (targets + newest).distinctBy { it.id }.take(255)
+        val shows = targets.mapTo(HashSet()) { it.albumKey }
+        val byDate = podcasts.sortedByDescending { dateOf(it) }
+        val sameShows = byDate.filter { it.albumKey in shows }.take(SAME_SHOW)
+        val others = byDate.filter { it.albumKey !in shows }.take(OTHER_SHOWS)
+        val compared = (targets + sameShows + others).distinctBy { it.id }.take(255)
         val cache = File(app.cacheDir, "podcast-prints").apply { mkdirs() }
         val episodes = ArrayList<SponsorFinder.Episode>()
         val steps = compared.size + targets.size
@@ -257,38 +268,45 @@ object SponsorScan {
             var inputDone = false
             var outputDone = false
             var steps = 0
+            // Every free input buffer is filled and every finished output taken each time round;
+            // it waits (briefly) only when the decoder had nothing to give or take.
             while (!outputDone) {
-                if (++steps % 64 == 0 && !going()) return null
-                if (!inputDone) {
-                    val i = c.dequeueInputBuffer(10_000)
-                    if (i >= 0) {
-                        val buffer = c.getInputBuffer(i)!!
-                        val n = extractor.readSampleData(buffer, 0)
-                        if (n < 0) {
-                            c.queueInputBuffer(i, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
-                            inputDone = true
-                        } else {
-                            c.queueInputBuffer(i, 0, n, extractor.sampleTime, 0)
-                            extractor.advance()
-                        }
+                if (++steps % 16 == 0 && !going()) return null
+                var busy = false
+                while (!inputDone) {
+                    val i = c.dequeueInputBuffer(0)
+                    if (i < 0) break
+                    busy = true
+                    val buffer = c.getInputBuffer(i)!!
+                    val n = extractor.readSampleData(buffer, 0)
+                    if (n < 0) {
+                        c.queueInputBuffer(i, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                        inputDone = true
+                    } else {
+                        c.queueInputBuffer(i, 0, n, extractor.sampleTime, 0)
+                        extractor.advance()
                     }
                 }
-                val o = c.dequeueOutputBuffer(info, 10_000)
-                when {
-                    o == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
-                        val f = c.outputFormat
-                        rate = f.getInteger(MediaFormat.KEY_SAMPLE_RATE)
-                        channels = f.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
-                        float = f.containsKey(MediaFormat.KEY_PCM_ENCODING) &&
-                            f.getInteger(MediaFormat.KEY_PCM_ENCODING) == AudioFormat.ENCODING_PCM_FLOAT
-                    }
-                    o >= 0 -> {
-                        val buffer = c.getOutputBuffer(o)!!.order(ByteOrder.nativeOrder())
-                        buffer.position(info.offset)
-                        buffer.limit(info.offset + info.size)
-                        down.add(buffer, channels.coerceAtLeast(1), float, printer)
-                        c.releaseOutputBuffer(o, false)
-                        if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) outputDone = true
+                while (!outputDone) {
+                    val o = c.dequeueOutputBuffer(info, if (busy) 0L else 5_000L)
+                    if (o == MediaCodec.INFO_TRY_AGAIN_LATER) break
+                    busy = true
+                    when {
+                        o == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                            val f = c.outputFormat
+                            rate = f.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+                            channels = f.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+                            float = f.containsKey(MediaFormat.KEY_PCM_ENCODING) &&
+                                f.getInteger(MediaFormat.KEY_PCM_ENCODING) == AudioFormat.ENCODING_PCM_FLOAT
+                        }
+                        o >= 0 -> {
+                            val buffer = c.getOutputBuffer(o)!!.order(ByteOrder.nativeOrder())
+                            buffer.position(info.offset)
+                            buffer.limit(info.offset + info.size)
+                            down.add(buffer, channels.coerceAtLeast(1), float, printer)
+                            c.releaseOutputBuffer(o, false)
+                            if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) outputDone = true
+                        }
                     }
                 }
             }
@@ -309,11 +327,29 @@ object SponsorScan {
         private val out = FloatArray(4096)
         private var n = 0
 
+        private var shorts = ShortArray(0)
+        private var floats = FloatArray(0)
+
         fun add(buffer: ByteBuffer, channels: Int, float: Boolean, printer: SponsorFinder.Fingerprinter) {
             val step = SponsorFinder.RATE.toDouble() / rate()
-            while (buffer.remaining() >= channels * (if (float) 4 else 2)) {
+            // Read in one go, then work on the array (much quicker than a sample at a time).
+            val frames: Int
+            if (float) {
+                val view = buffer.asFloatBuffer()
+                frames = view.remaining() / channels
+                if (floats.size < frames * channels) floats = FloatArray(frames * channels)
+                view.get(floats, 0, frames * channels)
+            } else {
+                val view = buffer.asShortBuffer()
+                frames = view.remaining() / channels
+                if (shorts.size < frames * channels) shorts = ShortArray(frames * channels)
+                view.get(shorts, 0, frames * channels)
+            }
+            var at = 0
+            for (f in 0 until frames) {
                 var mono = 0.0
-                for (ch in 0 until channels) mono += if (float) buffer.float.toDouble() else buffer.short / 32768.0
+                if (float) for (ch in 0 until channels) mono += floats[at++]
+                else for (ch in 0 until channels) mono += shorts[at++] / 32768.0
                 sum += mono / channels
                 count++
                 position += step

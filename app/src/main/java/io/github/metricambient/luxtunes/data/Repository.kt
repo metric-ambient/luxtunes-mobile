@@ -1167,8 +1167,17 @@ class Repository(private val context: Context, private val prefs: Prefs, private
     /** The library's songs plus the ones added on the phone that LuxTunes doesn't have yet. */
     private fun withPhoneTracks(library: List<Track>): List<Track> {
         val have = library.map { it.id.uppercase() }.toSet()
-        return library + db.loadTracks("phone_tracks").filter { it.id.uppercase() !in have }
+        val added = db.loadTracks("phone_tracks").filter { it.id.uppercase() !in have }
+        phoneOnly = added.mapTo(HashSet()) { it.id.uppercase() }
+        return library + added
     }
+
+    /**
+     * Items added on the phone (downloaded episodes, Add Folder) that LuxTunes does not have
+     * yet, by ID in upper case.
+     */
+    @Volatile var phoneOnly: Set<String> = emptySet()
+        private set
 
     /** How Add Folder is going: found, done so far, added, skipped (already in the library); moved or copied. */
     data class Adding(
