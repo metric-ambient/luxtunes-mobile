@@ -321,7 +321,11 @@ object TvRemote {
                     when (code) {
                         200 -> {
                             misses = 0
-                            after = body.optLong("seq", after)
+                            val seq = body.optLong("seq", after)
+                            // Nothing changed on the TV (the wait ran out): the state on hand, with
+                            // its place counted on from when it came, is still right.
+                            if (seq == after && _state.value != null) continue
+                            after = seq
                             val fresh = parseState(body)
                             // The TV's library changed (a playlist made, a sync on the computer): get it again.
                             if (fresh.libraryVersion != null && _state.value?.libraryVersion != null &&

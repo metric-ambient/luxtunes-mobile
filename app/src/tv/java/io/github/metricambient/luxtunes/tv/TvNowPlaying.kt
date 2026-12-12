@@ -186,6 +186,15 @@ fun NowPlayingPage(nav: TvNav, lib: TvLibrary) {
 
     val album = t?.let { lib.album(it.albumKey) }?.takeIf { it.kind == "music" }
     val upNext = remember { PageFocus("NowPlaying:more", null) }
+    // A Radio Mix just started (here, from another page, or from a phone): Up Next comes up,
+    // with the next song chosen, so the new queue is seen.
+    val mixStarted by TvRadio.started.collectAsState()
+    LaunchedEffect(mixStarted) {
+        if (mixStarted == 0L || android.os.SystemClock.elapsedRealtime() - mixStarted > 5_000) return@LaunchedEffect
+        shown = true
+        delay(250)                 // after the controls have taken focus on appearing
+        if (!upNext.enter()) { delay(300); upNext.enter() }
+    }
     val moreAlbums = album?.let { a -> lib.artists.firstOrNull { it.first == a.artist }?.second.orEmpty().filter { it.key != a.key } }.orEmpty()
 
     val color by animateColorAsState(rememberAlbumColor(t), tween(800), label = "album color")

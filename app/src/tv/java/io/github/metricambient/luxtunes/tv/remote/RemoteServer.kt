@@ -428,6 +428,8 @@ object RemoteServer {
     private val lock = Object()
     @Volatile private var seq = 0L
     @Volatile private var snapshot: String = "{}"
+    private var snapshotAt = 0L                 // when it was made (elapsed time)
+    private var snapshotPlaying = false
 
     private fun waitForState(after: Long): JSONObject {
         synchronized(lock) {
@@ -437,7 +439,14 @@ object RemoteServer {
                 if (left <= 0) break
                 lock.wait(left)
             }
-            return JSONObject(snapshot).put("seq", seq)
+            // Nothing changed for a while: the place has moved on since the state was made.
+            val o = JSONObject(snapshot).put("seq", seq)
+            if (snapshotPlaying) {
+                val moved = o.optLong("position") + (SystemClock.elapsedRealtime() - snapshotAt)
+                val length = o.optLong("duration")
+                o.put("position", if (length > 0) minOf(moved, length) else moved)
+            }
+            return o
         }
     }
 
@@ -463,6 +472,8 @@ object RemoteServer {
                 val made = stateJson(position)
                 synchronized(lock) {
                     snapshot = made.toString()
+                    snapshotAt = now
+                    snapshotPlaying = st.isPlaying
                     seq++
                     lock.notifyAll()
                 }

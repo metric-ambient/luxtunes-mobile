@@ -662,6 +662,13 @@ private fun RemotePlaying() {
         }
     }
     val list = rememberLazyListState()
+    // Radio Mix from here: once the TV's new queue arrives, the list moves to Up Next.
+    var mixAsked by remember { mutableStateOf(false) }
+    LaunchedEffect(s.queue) {
+        if (!mixAsked) return@LaunchedEffect
+        mixAsked = false
+        list.animateScrollToItem((s.index - s.queueStart + 1).coerceAtLeast(0))
+    }
     LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = 16.dp)) {
         item {
             Column(Modifier.padding(horizontal = 28.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -701,6 +708,7 @@ private fun RemotePlaying() {
                         "Repeat", s.repeat != "off",
                     ) { TvRemote.cycleRepeat() }
                 }
+                OutlinedButton(onClick = { mixAsked = true; TvRemote.radio(now.id) }, modifier = Modifier.padding(top = 10.dp)) { RadioLabel() }
             }
             Row(Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.AutoMirrored.Filled.QueueMusic, null, tint = Lux.icon, modifier = Modifier.size(20.dp))
