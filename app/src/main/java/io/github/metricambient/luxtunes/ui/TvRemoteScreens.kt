@@ -55,6 +55,7 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -65,6 +66,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -275,6 +277,23 @@ private sealed interface RemotePage {
     data object Playing : RemotePage
 }
 
+/** Going to another page, and the grouped library, for any part of the remote's screens (Go to Album, Go to Artist). */
+private val LocalRemoteGo = staticCompositionLocalOf<(RemotePage) -> Unit> { {} }
+private val LocalRemoteLibrary = staticCompositionLocalOf { RemoteLibrary(null) }
+
+/** Go to Album and Go to Artist for a song, when the TV's library has them (the TV's own items as shown). */
+@Composable
+private fun goToItems(t: Track?): List<Pair<String, () -> Unit>> {
+    val lib = LocalRemoteLibrary.current
+    val go = LocalRemoteGo.current
+    val raw = TvRemote.library.collectAsState().value
+    val song = t?.let { raw?.byId?.get(it.id) ?: it } ?: return emptyList()
+    val out = ArrayList<Pair<String, () -> Unit>>()
+    lib.album(song.albumKey)?.let { a -> out += "Go to Album" to { go(RemotePage.Album(a.key)) } }
+    if (lib.artists.any { it.first == song.browseArtist }) out += "Go to Artist" to { go(RemotePage.Artist(song.browseArtist)) }
+    return out
+}
+
 /** A playlist of the TV's library: its songs, and where each is in the playlist (for taking one out). */
 private class RemotePlaylist(val id: String, val name: String, val smart: Boolean, val tracks: List<Track>, val positions: List<Int>)
 
@@ -359,7 +378,7 @@ fun TvRemoteScreens(tv: KnownTv) {
             TextButton(onClick = { TvRemote.disconnect() }) { Text("Disconnect", color = Lux.accent) }
         }
         Box(Modifier.weight(1f)) {
-            when (page) {
+            CompositionLocalProvider(LocalRemoteGo provides go, LocalRemoteLibrary provides lib) { when (page) {
                 RemotePage.Home -> RemoteHome(lib, raw == null, go)
                 is RemotePage.Album -> lib.album(page.key)?.let { RemoteAlbumPage(it, go) }
                 is RemotePage.Artist -> RemoteArtistPage(page.name, lib.artists.firstOrNull { it.first == page.name }?.second.orEmpty(), go)
@@ -368,7 +387,7 @@ fun TvRemoteScreens(tv: KnownTv) {
                         back = { if (stack.size > 1) stack.removeAt(stack.lastIndex) })
                 }
                 RemotePage.Playing -> RemotePlaying()
-            }
+            } }
         }
         if (page != RemotePage.Playing) PlayingOnTvBar { go(RemotePage.Playing) }
     }
@@ -585,6 +604,7 @@ private fun RemoteSongRow(t: Track, number: String?, second: String? = null, rem
             IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "More", tint = Lux.icon) }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 DropdownMenuItem(text = { Text("Start Radio Mix from Song") }, onClick = { menu = false; TvRemote.radio(t.id) })
+                for ((label, action) in goToItems(t)) DropdownMenuItem(text = { Text(label) }, onClick = { menu = false; action() })
                 DropdownMenuItem(text = { Text("Add to Queue") }, onClick = { menu = false; TvRemote.addToQueue(listOf(t.id)); Notice.show("Added to the TV's queue.") })
                 DropdownMenuItem(text = { Text("Add to End of Queue") }, onClick = { menu = false; TvRemote.addToEnd(listOf(t.id)); Notice.show("Added to the end of the TV's queue.") })
                 if (makes) DropdownMenuItem(text = { Text("Add to Playlist…") }, onClick = { menu = false; adding = true })
@@ -708,7 +728,22 @@ private fun RemotePlaying() {
                         "Repeat", s.repeat != "off",
                     ) { TvRemote.cycleRepeat() }
                 }
-                OutlinedButton(onClick = { mixAsked = true; TvRemote.radio(now.id) }, modifier = Modifier.padding(top = 10.dp)) { RadioLabel() }
+                Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedButton(onClick = { mixAsked = true; TvRemote.radio(now.id) }) { RadioLabel() }
+                    // Go to Album and Go to Artist, and Add to Playlist when the computer takes playlists.
+                    val playing = TvRemote.library.collectAsState().value?.byId?.get(now.id)
+                    val more = goToItems(playing)
+                    var menu by remember { mutableStateOf(false) }
+                    var adding by remember { mutableStateOf(false) }
+                    if (adding) AddToTvPlaylist(listOf(now.id)) { adding = false }
+                    if (more.isNotEmpty() || s.makesPlaylists) Box {
+                        IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "More", tint = Lux.icon) }
+                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                            for ((label, action) in more) DropdownMenuItem(text = { Text(label) }, onClick = { menu = false; action() })
+                            if (s.makesPlaylists) DropdownMenuItem(text = { Text("Add to Playlist…") }, onClick = { menu = false; adding = true })
+                        }
+                    }
+                }
             }
             Row(Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.AutoMirrored.Filled.QueueMusic, null, tint = Lux.icon, modifier = Modifier.size(20.dp))
