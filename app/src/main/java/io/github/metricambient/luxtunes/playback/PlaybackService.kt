@@ -46,6 +46,7 @@ import io.github.metricambient.luxtunes.R
 import io.github.metricambient.luxtunes.data.AppLog
 import io.github.metricambient.luxtunes.data.HeardThisSession
 import io.github.metricambient.luxtunes.ui.Notice
+import io.github.metricambient.luxtunes.data.OtherRadio
 import io.github.metricambient.luxtunes.data.Podcasts
 import io.github.metricambient.luxtunes.data.SkipSegment
 import io.github.metricambient.luxtunes.data.SponsorSkips
@@ -359,16 +360,17 @@ class PlaybackService : MediaLibraryService() {
      * list still ends with its last song), within 10 songs of the end 25 more are added.
      */
     private fun growRadio() {
-        val radio = app.radio.radio.value ?: return
+        // The TV keeps its own mixes (OtherRadio); the phone's are in RadioStore.
+        val other = OtherRadio.current
+        val ids = other?.trackIds ?: app.radio.radio.value?.trackIds ?: return
         val count = exo.mediaItemCount
         if (growingRadio || count == 0 || count - 1 - exo.currentMediaItemIndex >= RadioMix.TOP_UP_WHEN) return
-        val library = repository.state.value
-        val onRadio = radio.trackIds.filter { it in library.byId }
+        val onRadio = ids.filter { repository.track(it) != null }
         if (exo.currentMediaItem?.mediaId !in onRadio || exo.getMediaItemAt(count - 1).mediaId != onRadio.lastOrNull()) return
         growingRadio = true
         scope.launch {
             try {
-                val added = app.radio.extend()
+                val added = other?.extend(RadioMix.TOP_UP) ?: app.radio.extend()
                 val items = withContext(Dispatchers.IO) { added.mapNotNull { repository.mediaItem(it.id) } }
                 if (items.isNotEmpty()) exo.addMediaItems(items)
             } finally {

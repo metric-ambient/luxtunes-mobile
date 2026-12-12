@@ -32,6 +32,7 @@ class TvActivity : ComponentActivity() {
         RemoteServer.load(applicationContext, app)
         // The library the screens show: the paired computer's, or the example library.
         TvSources.start(applicationContext, app.repository)
+        TvRadio.attach(app)                   // the TV's Radio Mixes keep growing as they play
         // The screen stays on while something plays.
         lifecycleScope.launch {
             app.player.state.map { it.isPlaying }.distinctUntilChanged().collect { playing ->

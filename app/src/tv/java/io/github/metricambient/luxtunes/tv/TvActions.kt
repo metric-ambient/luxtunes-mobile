@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import io.github.metricambient.luxtunes.LuxTunesApp
 import io.github.metricambient.luxtunes.data.GenreCatalogue
+import io.github.metricambient.luxtunes.data.OtherRadio
 import io.github.metricambient.luxtunes.data.Radio
 import io.github.metricambient.luxtunes.data.RadioMix
 import io.github.metricambient.luxtunes.data.Track
@@ -34,9 +35,37 @@ import kotlinx.coroutines.withContext
 
 private val scope = MainScope()
 
-/** The Radio Mix the TV made last: its title, what it started from, and its songs (for Go to Radio Mix). */
-object TvRadio {
+/**
+ * The Radio Mix the TV made last: its title, what it started from, and its songs (for Go to
+ * Radio Mix). The player keeps it growing as it plays, as on the phone.
+ */
+object TvRadio : OtherRadio {
     val current = MutableStateFlow<Radio?>(null)
+
+    /** When a mix last started (elapsed time): Now Playing then shows Up Next, so the new songs are seen. */
+    val started = MutableStateFlow(0L)
+
+    private var app: LuxTunesApp? = null
+
+    fun attach(app: LuxTunesApp) {
+        this.app = app
+        OtherRadio.current = this
+    }
+
+    override val trackIds: List<String>? get() = current.value?.trackIds
+
+    override suspend fun extend(count: Int): List<Track> = withContext(Dispatchers.Default) {
+        val a = app ?: return@withContext emptyList()
+        val radio = current.value ?: return@withContext emptyList()
+        val items = a.repository.source?.items?.value.orEmpty()
+        val byId = items.associateBy { it.id }
+        val added = runCatching {
+            RadioMix.extend(RadioMix.Input(items, emptyList(), emptyMap(), GenreCatalogue.get(a)), radio, count)
+        }.getOrDefault(emptyList()).mapNotNull { byId[it] }
+        // Only if it is still the same mix (a new one may have started meanwhile).
+        if (added.isNotEmpty() && current.compareAndSet(radio, radio.copy(trackIds = radio.trackIds + added.map { it.id }))) added
+        else emptyList()
+    }
 }
 
 /** A Radio Mix from this song (or its album or artist: `kind`), made from the TV's library, played at once. */
@@ -64,6 +93,7 @@ fun playRadio(app: LuxTunesApp, context: Context, seed: Track, kind: String, the
         TvRadio.current.value = made.first
         val playing = app.player.state.value.currentId
         if (playing != null && tracks.any { it.id == playing }) app.player.replaceAround(tracks) else app.player.play(tracks)
+        TvRadio.started.value = android.os.SystemClock.elapsedRealtime()
         then()
     }
 }

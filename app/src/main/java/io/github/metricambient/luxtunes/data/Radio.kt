@@ -40,6 +40,22 @@ data class Opinion(val value: Int, val genres: List<Int>, val radio: String, val
  * Picking a radio's songs. Everything here works on what it's given (no storage), so it
  * can be tested on its own. The numbers are the computer's.
  */
+/**
+ * A Radio Mix kept somewhere other than [RadioStore] (the TV's own), so the player keeps it
+ * growing the same way.
+ */
+interface OtherRadio {
+    /** The mix's songs, in order (null: there is no mix). */
+    val trackIds: List<String>?
+
+    /** `count` more songs added to its end; the ones added (off the main thread). */
+    suspend fun extend(count: Int): List<Track>
+
+    companion object {
+        @Volatile var current: OtherRadio? = null
+    }
+}
+
 object RadioMix {
     const val SIZE = 50
     const val TOP_UP = 25
