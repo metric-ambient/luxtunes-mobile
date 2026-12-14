@@ -32,7 +32,7 @@ class WifiComputer(
     val fingerprint: String,   // SHA-256 of the computer's certificate (DER), lowercase hex
     val address: String?,      // its IPv4 address on the local network at that sync; null: it wasn't on one
     val port: Int,
-    val network: String,       // the local network it was on then, "192.0.2.0/24"
+    val network: String,       // the local network it was on then, "192.0.2.0/24"; empty with no address
     val secret: ByteArray,     // 32 bytes, for the opening message only
 ) {
     override fun equals(other: Any?): Boolean = other is WifiComputer && name == other.name &&
@@ -54,26 +54,32 @@ class WifiComputer(
         private val HEX64 = Regex("^[0-9a-f]{64}$")
 
         /**
-         * The file's contents, checked: null if it can't be used. Version 2; the fingerprint
-         * must be the certificate's own; the network a private or link-local range that holds
-         * the address (if there is one); the secret 32 bytes.
+         * The file's contents, checked: null if it can't be used (`why` is told the reason).
+         * Version 2; the fingerprint must be the certificate's own; the port a real one; the
+         * secret 32 bytes. The address and network are used only when the network is a private
+         * or link-local range that holds the address: otherwise the computer is paired with no
+         * address (it was not on a home or office network at that sync), and is not connected to
+         * until a cable sync brings one.
          */
-        fun parse(text: String): WifiComputer? {
-            val o = try { JSONObject(text) } catch (e: Exception) { return null }
-            if (o.optInt("version", -1) != 2) return null
+        fun parse(text: String, why: (String) -> Unit = {}): WifiComputer? {
+            fun no(reason: String): WifiComputer? { why(reason); return null }
+            val o = try { JSONObject(text) } catch (e: Exception) { return no("not JSON") }
+            if (o.optInt("version", -1) != 2) return no("version ${o.opt("version")}, not 2")
             val fp = o.optString("fingerprint")
-            if (!HEX64.matches(fp)) return null
-            val der = pemToDer(o.optString("certificate")) ?: return null
-            if (sha256Hex(der) != fp) return null
-            val network = o.optString("network")
-            if (!isLocalRange(network)) return null
-            val address = if (o.isNull("address")) null
-                else o.optString("address").takeIf { isLocal(it) && inRange(it, network) } ?: return null
-            val port = o.optInt("port", -1).takeIf { it in 1..65535 } ?: return null
-            val secret = try { java.util.Base64.getDecoder().decode(o.optString("secret")) } catch (e: IllegalArgumentException) { return null }
-            if (secret.size != 32) return null
+            if (!HEX64.matches(fp)) return no("no fingerprint")
+            val der = pemToDer(o.optString("certificate")) ?: return no("no certificate")
+            if (sha256Hex(der) != fp) return no("the fingerprint is not the certificate's")
+            val port = o.optInt("port", -1).takeIf { it in 1..65535 } ?: return no("no port")
+            val secret = try { java.util.Base64.getDecoder().decode(o.optString("secret")) } catch (e: IllegalArgumentException) { null }
+            if (secret == null || secret.size != 32) return no("the secret is not 32 bytes")
             val name = o.optString("computer").trim().take(100).ifEmpty { "Your computer" }
-            return WifiComputer(name, fp, address, port, network, secret)
+            val givenNetwork = if (o.isNull("network")) "" else o.optString("network")
+            val givenAddress = if (o.isNull("address")) null else o.optString("address")
+            val usable = isLocalRange(givenNetwork) && givenAddress != null && isLocal(givenAddress) && inRange(givenAddress, givenNetwork)
+            if (!usable && (givenAddress != null || givenNetwork.isNotEmpty())) {
+                why("not on a home or office network at that sync (address ${givenAddress ?: "none"}, network ${givenNetwork.ifEmpty { "none" }}): paired with no address")
+            }
+            return WifiComputer(name, fp, if (usable) givenAddress else null, port, if (usable) givenNetwork else "", secret)
         }
 
         /** What [toJson] kept, read back (null if it doesn't make sense any more). */
@@ -82,7 +88,7 @@ class WifiComputer(
             val c = WifiComputer(o.getString("name"), o.getString("fingerprint"),
                 if (o.isNull("address")) null else o.getString("address"), o.getInt("port"),
                 o.getString("network"), secret)
-            c.takeIf { HEX64.matches(it.fingerprint) && secret.size == 32 && isLocalRange(it.network) }
+            c.takeIf { HEX64.matches(it.fingerprint) && secret.size == 32 && (it.network.isEmpty() || isLocalRange(it.network)) }
         } catch (e: Exception) {
             null
         }

@@ -230,7 +230,12 @@ object WifiSync {
      */
     fun afterRefresh(context: Context, folder: File, synced: Boolean) {
         val file = File(folder, WifiComputer.FILE)
-        val found = if (file.isFile) runCatching { WifiComputer.parse(file.readText()) }.getOrNull() else null
+        val found = if (file.isFile) {
+            runCatching { file.readText() }
+                .onFailure { AppLog.w(TAG, "the computer's pairing file could not be read: $it") }
+                .getOrNull()
+                ?.let { text -> WifiComputer.parse(text) { AppLog.w(TAG, "the computer's pairing file: $it") } }
+        } else null
         var changed = false
         if (synced) {
             if (forgotten.removeAll { found == null || found.fingerprint != it }) changed = true

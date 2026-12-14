@@ -89,6 +89,8 @@ fun WifiSettingsScreen(nav: NavHostController) {
     val scope = rememberCoroutineScope()
     val setup by WifiSync.setup.collectAsState()
     var forgetting by remember { mutableStateOf<WifiSync.Paired?>(null) }
+    // A cable sync may have just paired a computer (its file is read with the library).
+    LaunchedEffect(Unit) { app.repository.refreshAsync() }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         ScreenTitle(nav, "Wi-Fi Sync")
         if (!WifiSync.supported) {

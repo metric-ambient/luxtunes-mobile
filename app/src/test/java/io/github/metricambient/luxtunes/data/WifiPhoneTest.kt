@@ -181,17 +181,36 @@ class WifiPhoneTest {
         assertArrayEquals(der, WifiComputer.pemToDer(pem))
         // Not on a network at that sync: paired, but nowhere to connect yet.
         assertEquals(null, WifiComputer.parse(computerFile(address = null))!!.address)
+        val none = JSONObject(computerFile(address = null)).put("network", JSONObject.NULL).toString()
+        val reasons = ArrayList<String>()
+        val c2 = WifiComputer.parse(none) { reasons += it }!!
+        assertEquals(null, c2.address)
+        assertEquals("", c2.network)
+        assertEquals(c2, WifiComputer.fromJson(c2.toJson()))
+        assertTrue(reasons.isEmpty())
     }
 
-    @Test fun pairingFilesThatAreRefused() {
-        for (bad in listOf(
-            computerFile(version = 1),
+    @Test fun anAddressThatCannotBeUsedPairsWithNone() {
+        for (odd in listOf(
             computerFile(address = "8.8.8.8", network = "8.8.8.0/24"),  // not a local network
+            computerFile(address = "198.18.0.5", network = "198.18.0.0/15"),   // a test range, not a home network
             computerFile(address = "computer.local"),             // no names, only addresses
             computerFile(address = "192.168.2.20"),               // not on the network it names
             computerFile(network = "192.168.1.0"),
             computerFile(network = "0.0.0.0/0"),                  // the whole internet
             computerFile(network = "172.0.0.0/8"),                // wider than the private range
+        )) {
+            val reasons = ArrayList<String>()
+            val c = WifiComputer.parse(odd) { reasons += it }
+            assertEquals(odd, null, c!!.address)
+            assertEquals(odd, "", c.network)
+            assertEquals(odd, 1, reasons.size)
+        }
+    }
+
+    @Test fun pairingFilesThatAreRefused() {
+        for (bad in listOf(
+            computerFile(version = 1),
             computerFile(port = 70000),
             computerFile(fingerprint = "ab".repeat(32)),          // not this certificate's
             computerFile(certificate = "not a certificate"),
