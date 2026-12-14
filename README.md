@@ -13,7 +13,7 @@ There are two apps, built from this one project:
   code, and every build checks that.
 
 The phone can also be a remote for the TV app (Settings → **Connect to TV**): it browses the
-TV's library, chooses what plays, and adds to the TV's queue and playlists. No music plays on
+TV's library, chooses what plays, starts Radio Mixes, and adds to the TV's queue and playlists. No music plays on
 the phone, and its own library does not change.
 
 > **Disclaimer**
@@ -116,7 +116,7 @@ Needs Android 8 or newer.
 - Albums, playlists, and Radio Mixes list their songs, with each song's artist where the list
   has several, and a ⋮ button per song (Radio Mix, Add to Queue, Add to End of Queue).
 - Now Playing shows the art, timed lyrics, and, below the controls, what plays next, more by
-  the artist, and Go to Radio Mix while a mix plays.
+  the artist, and Go to Radio Mix while a mix plays. A Radio Mix keeps growing as it plays.
 - Movies and TV episodes start where you stopped, with Resume or Start Over.
 - Skips the sponsor segments LuxTunes found in podcast episodes (Settings turns it off), and
   plays gapless albums without a fade.

@@ -394,9 +394,10 @@ private val HELP: List<Pair<String, String>> = listOf(
         "Settings → Connect to TV, enter that address, tap Pair, and type the code the TV shows. " +
         "Both need Android 10 or newer.\n\n" +
         "While connected, the phone shows the TV's library instead of its own: Playlists, Artists, " +
-        "Albums, Songs, and Search. Tap a song to play it on the TV; ⋮ adds it to the TV's queue or " +
-        "starts a Radio Mix. The bar at the bottom shows what the TV is playing, and the phone's " +
-        "notification controls the TV. No music plays on the phone.\n\n" +
+        "Albums, Songs, and Search. Tap a song to play it on the TV; ⋮ adds it to the TV's queue, " +
+        "starts a Radio Mix, or goes to its album or artist. The bar at the bottom shows what the " +
+        "TV is playing; tap it for Now Playing, with Radio Mix, the same ⋮ choices, and Up Next. " +
+        "The phone's notification controls the TV. No music plays on the phone.\n\n" +
         "You can make playlists and add songs to them; they're made in LuxTunes on the computer. " +
         "If you ticked Remember this phone on the TV, the phone can also rename and delete " +
         "playlists and remove songs from them, and it connects again later without a code: tap " +
