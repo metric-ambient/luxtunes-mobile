@@ -184,14 +184,18 @@ object SponsorScan {
         val freshIds = fresh.mapTo(HashSet()) { it.id }
         val again = own.filter { it.id !in freshIds && SponsorSkips.isMine(it.id) }
         val targets = fresh + again
-        // Compared with: the newest episodes of the same podcasts first, then the newest of others.
-        fun dateOf(t: Track) = (t.raw["release_date"] as? String) ?: (t.raw["date_added"] as? String) ?: ""
-        val shows = targets.mapTo(HashSet()) { it.albumKey }
-        val byDate = podcasts.sortedByDescending { dateOf(it) }
-        val sameShows = byDate.filter { it.albumKey in shows }.take(SAME_SHOW)
-        val others = byDate.filter { it.albumKey !in shows }.take(OTHER_SHOWS)
-        val compared = (targets + sameShows + others).distinctBy { it.id }.take(255)
+        // Compared with other episodes downloaded on the phone, and episodes whose fingerprints
+        // are kept already: no synced episode is read just to compare with (LuxTunes compares
+        // with all of them at the next sync, and its result then takes the place of this one).
+        // The newest of the same podcasts first, then the newest of others.
         val cache = File(app.cacheDir, "podcast-prints").apply { mkdirs() }
+        fun dateOf(t: Track) = (t.raw["release_date"] as? String) ?: (t.raw["date_added"] as? String) ?: ""
+        fun ready(t: Track) = t.id.uppercase() in downloaded || repo.fileOf(t)?.let { keptFile(cache, t, it).isFile } == true
+        val shows = targets.mapTo(HashSet()) { it.albumKey }
+        val usable = podcasts.filter(::ready).sortedByDescending { dateOf(it) }
+        val sameShows = usable.filter { it.albumKey in shows }.take(SAME_SHOW)
+        val others = usable.filter { it.albumKey !in shows }.take(OTHER_SHOWS)
+        val compared = (targets + sameShows + others).distinctBy { it.id }.take(255)
         val episodes = ArrayList<SponsorFinder.Episode>()
         val steps = compared.size + targets.size
         for ((i, t) in compared.withIndex()) {
@@ -210,7 +214,10 @@ object SponsorScan {
             if (at < 0) continue
             val file = repo.fileOf(t) ?: continue
             val ctx = coroutineContext
+            val started = android.os.SystemClock.elapsedRealtime()
             val repeats = SponsorFinder.repeatSegments(at, episodes, index) { !ctx.isActive || stopping } ?: return false
+            AppLog.i(TAG, "compared an episode with ${episodes.size - 1} others in " +
+                "${android.os.SystemClock.elapsedRealtime() - started} ms: ${repeats.size} repeated segments")
             val chapters = SponsorFinder.chapterSegments(Chapters.read(file, t.totalTime))
             SponsorSkips.putMine(t.id, SponsorFinder.join(chapters + repeats))
             repo.podcastsChanged()                 // into changes.json
@@ -219,20 +226,30 @@ object SponsorScan {
     }
 
     /** An episode's fingerprints: from the cache, else worked out (and kept). Null if stopped. */
+    private fun keptFile(cache: File, t: Track, file: File) =
+        File(cache, "${t.id.uppercase()}-${file.length()}-v${SponsorFinder.PRINTS_VERSION}.bin")
+
     private suspend fun printsOf(t: Track, file: File, cache: File): IntArray? {
-        val kept = File(cache, "${t.id.uppercase()}-${file.length()}-v${SponsorFinder.PRINTS_VERSION}.bin")
+        val kept = keptFile(cache, t, file)
         if (kept.isFile) runCatching {
             DataInputStream(kept.inputStream().buffered()).use { input ->
                 val n = input.readInt()
                 return IntArray(n) { input.readInt() }
             }
         }
+        val started = android.os.SystemClock.elapsedRealtime()
+        printNs = 0L
         val prints = try {
             decode(file) ?: return null
         } catch (e: Exception) {
             AppLog.i(TAG, "could not read ${file.name}: $e")
             IntArray(0)
         }
+        // How long reading took, and how much of it was the fingerprints (the rest is decoding).
+        val total = android.os.SystemClock.elapsedRealtime() - started
+        AppLog.i(TAG, String.format(java.util.Locale.US,
+            "read an episode (.%s, %.1f min of audio) in %.1f s: fingerprints %.1f s, decoding the rest",
+            file.extension, prints.size / SponsorFinder.PER_SECOND / 60, total / 1000.0, printNs / 1e9))
         runCatching {
             val part = File(kept.path + ".part")
             DataOutputStream(part.outputStream().buffered()).use { out ->
@@ -243,6 +260,9 @@ object SponsorScan {
         }
         return prints
     }
+
+    /** Time spent making fingerprints (and turning the audio into 8000 Hz mono) for the episode being read. */
+    private var printNs = 0L
 
     /** The episode's audio, mono at 8000 Hz, fingerprinted as it is decoded. Null if stopped. */
     private suspend fun decode(file: File): IntArray? {
@@ -303,7 +323,9 @@ object SponsorScan {
                             val buffer = c.getOutputBuffer(o)!!.order(ByteOrder.nativeOrder())
                             buffer.position(info.offset)
                             buffer.limit(info.offset + info.size)
+                            val before = System.nanoTime()
                             down.add(buffer, channels.coerceAtLeast(1), float, printer)
+                            printNs += System.nanoTime() - before
                             c.releaseOutputBuffer(o, false)
                             if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) outputDone = true
                         }
