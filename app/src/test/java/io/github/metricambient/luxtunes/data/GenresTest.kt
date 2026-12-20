@@ -19,6 +19,24 @@ class GenresTest {
     private fun song(n: Int, genre: String): Track =
         trackOf(mapOf("id" to "%016X".format(n), "path" to "x/$n.mp3", "name" to "Song $n", "artist" to "A", "album" to "B", "genre" to genre))!!
 
+    // ---- Get Info's suggestions ----
+
+    @Test
+    fun eachGenreIsSuggestedOnceInItsUsualSpelling() {
+        val names = cat.names
+        assertEquals(
+            listOf("Metalcore", "Post-hardcore", "Progressive Metalcore"),
+            genreSuggestions(listOf("Metal Core", "Post Hardcore", "Progressive Metalcore", "Metalcore, Post-hardcore"), names),
+        )
+        // The spelling most songs have, among those matching the catalogue's name apart from capitals.
+        val many = List(361) { "Metalcore" } + List(7) { "Metal Core" } + List(2) { "Post-Hardcore" } + listOf("Post-hardcore", "Post Hardcore")
+        assertEquals(listOf("Metalcore", "Post-Hardcore"), genreSuggestions(many, names))
+        // Only another spelling: the catalogue's name.
+        assertEquals(listOf("Metalcore"), genreSuggestions(listOf("Metal Core", "metal-core"), names))
+        // Not in the catalogue: the spelling most songs have (never the first A-Z).
+        assertEquals(listOf("Lantern Wave"), genreSuggestions(listOf("Lantern-Wave", "Lantern Wave", "Lantern Wave"), names))
+    }
+
     // ---- Several genres in one field ----
 
     @Test

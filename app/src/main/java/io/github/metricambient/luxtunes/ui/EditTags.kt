@@ -41,6 +41,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -50,7 +51,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.metricambient.luxtunes.data.Track
-import io.github.metricambient.luxtunes.data.UNKNOWN_GENRE
+import io.github.metricambient.luxtunes.data.GenreCatalogue
+import io.github.metricambient.luxtunes.data.genreSuggestions
 import io.github.metricambient.luxtunes.data.addPills
 import io.github.metricambient.luxtunes.data.joinGenres
 import io.github.metricambient.luxtunes.data.joinNames
@@ -60,6 +62,8 @@ import io.github.metricambient.luxtunes.data.splitGenres
 import io.github.metricambient.luxtunes.data.splitNames
 import io.github.metricambient.luxtunes.data.suggestNames
 import io.github.metricambient.luxtunes.data.suggestSplit
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
 
 // ---- Get Info ------------------------------------------------------------------------------
@@ -194,7 +198,12 @@ internal fun EditTagsDialog(ids: List<String>) {
         (library.trackArtists.map { it.name } + library.artists.map { it.name } + library.tracks.flatMap { it.featured })
             .distinctBy { it.lowercase() }.sortedBy { sortText(it) }
     }
-    val genreNames = remember(library) { library.genres.map { it.name }.filter { it != UNKNOWN_GENRE } }
+    // Genres: each once, however it is spelled (genreSuggestions), worked out off the main thread.
+    val genreNames by produceState(emptyList<String>(), library) {
+        value = withContext(Dispatchers.Default) {
+            genreSuggestions(library.tracks.map { it.genre }, GenreCatalogue.get(app)?.names.orEmpty())
+        }
+    }
     // One song by "Lümen & Grayfield" without Artists, both artists of their own: suggest them.
     val suggested = remember(tracks) {
         if (!single || !start["artists"].isNullOrBlank()) emptyList()

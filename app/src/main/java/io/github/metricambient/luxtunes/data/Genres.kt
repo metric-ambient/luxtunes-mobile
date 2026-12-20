@@ -33,6 +33,32 @@ fun groupByNames(tracks: List<Track>, names: (Track) -> List<String>): List<Pair
 }
 
 /**
+ * Get Info's genre suggestions, from the library's Genre fields: each genre once, A-Z.
+ * Spellings that differ only in case, spaces, or punctuation ([GenreCatalogue.key]) are one
+ * genre, suggested as the spelling most songs have among those that match the catalogue's name
+ * apart from capitals (a tie: the catalogue's own spelling); with none of those, the
+ * catalogue's name; for a genre the catalogue does not have, the spelling most songs have.
+ * `catalogueNames`: the catalogue's names (not its aliases).
+ */
+fun genreSuggestions(fields: List<String?>, catalogueNames: List<String>): List<String> {
+    val spelled = HashMap<String, String>()
+    for (name in catalogueNames) spelled[GenreCatalogue.key(name)] = name
+    val counts = LinkedHashMap<String, HashMap<String, Int>>()        // key -> spelling -> songs
+    for (field in fields) {
+        for (name in splitGenres(field)) {
+            val same = GenreCatalogue.key(name).ifEmpty { name.lowercase() }
+            counts.getOrPut(same) { HashMap() }.merge(name, 1, Int::plus)
+        }
+    }
+    return counts.map { (same, spellings) ->
+        val known = spelled[same]
+        val pick: Map<String, Int> = if (known == null) spellings
+            else spellings.filterKeys { it.equals(known, ignoreCase = true) }.ifEmpty { mapOf(known to 1) }
+        pick.entries.minWith(compareBy<Map.Entry<String, Int>>({ -it.value }, { it.key != known }, { it.key })).key
+    }.sortedBy { sortText(it) }
+}
+
+/**
  * LuxTunes' genre catalogue (about 3,300 genres and how they connect, from MusicBrainz and
  * Wikidata, CC0), shipped in the app's assets as genres.json. Nothing here goes online.
  * The same as the computer's core/genres.py.
