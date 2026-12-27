@@ -220,9 +220,16 @@ private val HELP: List<Pair<String, String>> = listOf(
         "Shuffle and Repeat are next to the play button. Turning Shuffle off goes back to the " +
         "original order. When they're on, they light up with a dot underneath.\n\n" +
         "Hold down Previous or Next to rewind or fast-forward through the song.\n\n" +
+        "In anything long (movies, TV shows, audiobooks, podcasts, or anything of 30 minutes or " +
+        "more), you can scrub finely: while dragging the position bar, slide your finger down " +
+        "off it. The farther down, the slower the place moves: half speed, quarter speed, then " +
+        "fine. Grab the round thumb to start from where you are without jumping.\n\n" +
+        "Audiobooks and podcasts with chapters show them as small marks on the bar. The Chapters " +
+        "button in the bar at the bottom (in place of Radio Mix) lists them, the one playing " +
+        "marked; tap one to go to its start. Handy after reading ahead in the printed book.\n\n" +
         "Names too long to fit (song, artist, album, a page's title) scroll across after a few " +
         "seconds, then pause and go again.\n\n" +
-        "The bar at the bottom of Now Playing has Get Info, Radio Mix (a mix from the song), the " +
+        "The bar at the bottom of Now Playing has Get Info, Radio Mix (a mix from the song; Chapters instead for an item with chapters), the " +
         "sleep timer, the equalizer, Add to Playlist, the queue (the Radio Mix while one plays), " +
         "and More. To go back, use the phone's own Back.\n\n" +
         "Shuffle works as in LuxTunes: albums you've heard in the last two weeks come up early " +

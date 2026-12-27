@@ -100,6 +100,9 @@ the phone, and its own library does not change.
   LuxTunes at the next sync). Settings → Playback turns skipping and looking off.
 - Add Folder to Library moves (or copies) songs already on the phone into the library;
   they go to LuxTunes at the next sync (LuxTunes 0.8.2 or newer).
+- Long items (movies, TV shows, audiobooks, podcasts, or 30 minutes or more) scrub finely:
+  slide your finger down off the position bar while dragging to slow it down. Audiobooks and
+  podcasts with chapters (MP3 or M4A/M4B) show them on the bar and in a Chapters list.
 - Picks up where you left off: the play queue, the song, and the position. Podcasts and
   audiobooks each start where you stopped, and that goes back to LuxTunes too (0.9.9 or newer).
 - Settings → Report a Problem e-mails the app's logs, with personal details taken out, after

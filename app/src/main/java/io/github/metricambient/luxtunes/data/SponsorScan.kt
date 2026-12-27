@@ -392,7 +392,11 @@ object SponsorScan {
     }
 }
 
-/** An episode's chapters: ID3 `CHAP` frames in an MP3, or the chapter list (`chpl`) in an M4A or M4B. */
+/**
+ * An episode's or audiobook's chapters: ID3 `CHAP` frames in an MP3; in an M4A or M4B, the
+ * chapter list (`chpl`), or else the chapter track (a text track, as iTunes and most
+ * audiobook tools make).
+ */
 object Chapters {
     fun read(file: File, lengthMs: Long): List<SponsorFinder.Chapter> = runCatching {
         RandomAccessFile(file, "r").use { f ->
@@ -467,9 +471,13 @@ object Chapters {
         return s.trimEnd('\u0000').trim()
     }
 
-    /** moov → udta → chpl: start times in 100 ns, each chapter ending where the next starts (the last at the end). */
     private fun mp4(f: RandomAccessFile, lengthMs: Long): List<SponsorFinder.Chapter> {
         val moov = findAtom(f, 0, f.length(), "moov") ?: return emptyList()
+        return chpl(f, moov, lengthMs).ifEmpty { chapterTrack(f, moov, lengthMs) }
+    }
+
+    /** moov → udta → chpl: start times in 100 ns, each chapter ending where the next starts (the last at the end). */
+    private fun chpl(f: RandomAccessFile, moov: Pair<Long, Long>, lengthMs: Long): List<SponsorFinder.Chapter> {
         val udta = findAtom(f, moov.first, moov.second, "udta") ?: return emptyList()
         val chpl = findAtom(f, udta.first, udta.second, "chpl") ?: return emptyList()
         val size = (chpl.second - chpl.first).toInt()
@@ -494,6 +502,93 @@ object Chapters {
         return starts.mapIndexed { i, (start, title) ->
             SponsorFinder.Chapter(start, starts.getOrNull(i + 1)?.first ?: lengthMs, title)
         }
+    }
+
+    /**
+     * The chapter track: a text track (handler `text`) whose samples are the chapter titles
+     * (a 2-byte length, then the text), timed by the track's own sample table.
+     */
+    private fun chapterTrack(f: RandomAccessFile, moov: Pair<Long, Long>, lengthMs: Long): List<SponsorFinder.Chapter> {
+        for (trak in atoms(f, moov.first, moov.second, "trak")) {
+            val mdia = findAtom(f, trak.first, trak.second, "mdia") ?: continue
+            val hdlr = findAtom(f, mdia.first, mdia.second, "hdlr") ?: continue
+            if (String(bytes(f, hdlr.first + 8, 4), Charsets.ISO_8859_1) != "text") continue
+            val mdhd = findAtom(f, mdia.first, mdia.second, "mdhd") ?: continue
+            val v1 = bytes(f, mdhd.first, 1)[0].toInt() == 1
+            val scale = u32(f, mdhd.first + if (v1) 20 else 12)
+            if (scale <= 0) continue
+            val minf = findAtom(f, mdia.first, mdia.second, "minf") ?: continue
+            val stbl = findAtom(f, minf.first, minf.second, "stbl") ?: continue
+            val stts = findAtom(f, stbl.first, stbl.second, "stts") ?: continue
+            val stsz = findAtom(f, stbl.first, stbl.second, "stsz") ?: continue
+            val stsc = findAtom(f, stbl.first, stbl.second, "stsc") ?: continue
+            val co64 = findAtom(f, stbl.first, stbl.second, "co64")
+            val stco = co64 ?: findAtom(f, stbl.first, stbl.second, "stco") ?: continue
+            // When each sample starts (in the track's time scale).
+            val starts = ArrayList<Long>()
+            var t = 0L
+            for (i in 0 until u32(f, stts.first + 4).coerceAtMost(MAX_CHAPTERS.toLong()).toInt()) {
+                val count = u32(f, stts.first + 8 + i * 8L)
+                val delta = u32(f, stts.first + 12 + i * 8L)
+                for (k in 0 until count.coerceAtMost(MAX_CHAPTERS.toLong())) {
+                    if (starts.size >= MAX_CHAPTERS) break
+                    starts += t
+                    t += delta
+                }
+            }
+            val n = starts.size
+            if (n == 0) continue
+            val fixed = u32(f, stsz.first + 4)
+            fun sizeOf(i: Int) = if (fixed > 0) fixed else u32(f, stsz.first + 12 + i * 4L)
+            // Where each sample is: chunks, each holding a number of samples (stsc), one after another.
+            val chunkCount = u32(f, stco.first + 4).coerceAtMost(MAX_CHAPTERS.toLong()).toInt()
+            fun chunkOffset(c: Int) = if (co64 != null) u64(f, stco.first + 8 + c * 8L) else u32(f, stco.first + 8 + c * 4L)
+            val runs = (0 until u32(f, stsc.first + 4).coerceAtMost(MAX_CHAPTERS.toLong()).toInt()).map { i ->
+                u32(f, stsc.first + 8 + i * 12L).toInt() to u32(f, stsc.first + 12 + i * 12L).toInt()
+            }
+            val offsets = ArrayList<Long>()
+            for (c in 0 until chunkCount) {
+                val perChunk = runs.lastOrNull { it.first <= c + 1 }?.second ?: 1
+                var at = chunkOffset(c)
+                repeat(perChunk) {
+                    if (offsets.size < n) { offsets += at; at += sizeOf(offsets.size - 1) }
+                }
+            }
+            if (offsets.size < n) continue
+            val titles = (0 until n).map { i ->
+                val size = sizeOf(i).toInt()
+                if (size < 2 || size > 4096) "" else {
+                    val b = bytes(f, offsets[i], size)
+                    val len = ((b[0].toInt() and 0xFF) shl 8 or (b[1].toInt() and 0xFF)).coerceAtMost(size - 2)
+                    val text = b.copyOfRange(2, 2 + len)
+                    if (len >= 2 && text[0] == 0xFE.toByte() && text[1] == 0xFF.toByte()) String(text, 2, len - 2, Charsets.UTF_16BE)
+                    else String(text, Charsets.UTF_8)
+                }.trim()
+            }
+            val ms = starts.map { it * 1000 / scale }
+            return ms.mapIndexed { i, start -> SponsorFinder.Chapter(start, ms.getOrNull(i + 1) ?: lengthMs, titles[i]) }
+        }
+        return emptyList()
+    }
+
+    private const val MAX_CHAPTERS = 5_000
+
+    private fun bytes(f: RandomAccessFile, at: Long, n: Int): ByteArray = ByteArray(n).also { f.seek(at); f.readFully(it) }
+
+    private fun u32(f: RandomAccessFile, at: Long): Long = int32(bytes(f, at, 4), 0).toLong() and 0xFFFFFFFFL
+
+    private fun u64(f: RandomAccessFile, at: Long): Long = bytes(f, at, 8).fold(0L) { v, b -> (v shl 8) or (b.toLong() and 0xFF) }
+
+    /** The content ranges of every atom of this type in [from, to) (one level). */
+    private fun atoms(f: RandomAccessFile, from: Long, to: Long, type: String): List<Pair<Long, Long>> {
+        val out = ArrayList<Pair<Long, Long>>()
+        var at = from
+        while (at < to) {
+            val found = findAtom(f, at, to, type) ?: break
+            out += found
+            at = found.second
+        }
+        return out
     }
 
     /** The content range of the first atom of this type in [from, to). */

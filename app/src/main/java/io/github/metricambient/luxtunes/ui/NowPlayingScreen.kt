@@ -42,8 +42,6 @@ import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -77,9 +75,6 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.runtime.SideEffect
 import androidx.compose.foundation.border
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import io.github.metricambient.luxtunes.data.SponsorSkips
 import androidx.compose.ui.graphics.Brush
 import io.github.metricambient.luxtunes.data.ThemeStyle
@@ -92,6 +87,19 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import kotlinx.coroutines.launch
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.runtime.produceState
+import androidx.compose.material.icons.automirrored.filled.List
+import io.github.metricambient.luxtunes.data.Chapters
+import io.github.metricambient.luxtunes.data.SponsorFinder
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @Composable
 fun NowPlayingScreen(nav: NavHostController) {
@@ -146,6 +154,23 @@ fun NowPlayingScreen(nav: NavHostController) {
         }
     }
 
+    // An audiobook's or podcast's chapters, read from its file (two or more to be worth showing).
+    val chapters by produceState(emptyList<SponsorFinder.Chapter>(), track?.id) {
+        val t = track
+        value = if (t == null || t.mediaKind !in setOf("audiobook", "podcast")) emptyList() else withContext(Dispatchers.IO) {
+            app.repository.fileOf(t)?.takeIf { it.isFile }?.let { Chapters.read(it, t.totalTime) }.orEmpty()
+                .filter { it.endMs > it.startMs }.takeIf { it.size >= 2 }.orEmpty()
+        }
+    }
+    var chapterList by remember { mutableStateOf(false) }
+    if (chapterList && track != null && chapters.isNotEmpty()) {
+        ChapterList(chapters, position + track.startTime, close = { chapterList = false }) { ms ->
+            app.player.seekTo((ms - track.startTime).coerceAtLeast(0))
+            position = (ms - track.startTime).coerceAtLeast(0)
+            chapterList = false
+        }
+    }
+
     // The pieces of the screen, arranged below by orientation.
     val bottomBar: @Composable () -> Unit = {
         // Back at the left, the ⋮ menu at the right, the song's actions between
@@ -158,7 +183,12 @@ fun NowPlayingScreen(nav: NavHostController) {
             IconButton(onClick = { track?.let { Dialogs.show(DialogRequest.Info(listOf(it.id))) } }, enabled = track != null) {
                 Icon(infoIcon(), "Get Info", tint = Lux.icon)
             }
-            if (track != null) {
+            if (chapters.isNotEmpty()) {
+                // An audiobook or podcast with chapters: the chapter list, to go to one.
+                IconButton(onClick = { chapterList = true }) {
+                    Icon(Icons.AutoMirrored.Filled.List, "Chapters", tint = Lux.icon)
+                }
+            } else if (track != null) {
                 // A Radio Mix from this song (it carries on playing, first in the mix).
                 IconButton(onClick = { startRadio(app, nav, "song", track) }) {
                     Icon(LuxIcons.RadioMix, "Start Radio Mix from Song", tint = Lux.icon)
@@ -182,6 +212,7 @@ fun NowPlayingScreen(nav: NavHostController) {
             }
             val menu = mutableListOf<Pair<String, () -> Unit>>()
             if (track != null) {
+                if (chapters.isNotEmpty()) menu += "Chapters…" to { chapterList = true }
                 menu += "Start Radio Mix from Song" to { startRadio(app, nav, "song", track) }
                 menu += "Go to Album" to { nav.upTo(track, album = true) }
                 menu += "Go to Artist" to { nav.upTo(track, album = false) }
@@ -278,7 +309,6 @@ fun NowPlayingScreen(nav: NavHostController) {
     // A podcast's sponsor segments, shaded on the bar.
     SponsorSkips.changed.collectAsState().value
     val sponsorMarks = if (track?.mediaKind == "podcast") SponsorSkips.segmentsOf(track) else emptyList()
-    val accent = Lux.accent
     val seekBar: @Composable () -> Unit = {
         // Seek bar
         Row(
@@ -287,34 +317,19 @@ fun NowPlayingScreen(nav: NavHostController) {
         ) {
             val shown = if (dragging) (dragValue * duration).toLong() else position
             Text(formatTime(shown), color = Lux.text, fontSize = 18.sp, modifier = Modifier.width(64.dp))
-            Slider(
-                value = if (dragging) dragValue else if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f,
-                onValueChange = { dragging = true; dragValue = it },
-                onValueChangeFinished = {
-                    app.player.seekTo((dragValue * duration).toLong())
-                    position = (dragValue * duration).toLong()
-                    dragging = false
+            val start = track?.startTime ?: 0L
+            fun part(ms: Long) = if (duration > 0) ((ms - start).toFloat() / duration).coerceIn(0f, 1f) else 0f
+            ScrubBar(
+                fraction = if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f,
+                fine = isLongForm(track, duration),
+                onScrub = { f -> dragging = f != null; if (f != null) dragValue = f },
+                onSeek = { f ->
+                    app.player.seekTo((f * duration).toLong())
+                    position = (f * duration).toLong()
                 },
-                colors = SliderDefaults.colors(thumbColor = Lux.accent, activeTrackColor = Lux.accent, inactiveTrackColor = Lux.track),
-                modifier = Modifier.weight(1f).drawWithContent {
-                    drawContent()
-                    val start = track?.startTime ?: 0L
-                    if (duration > 0 && sponsorMarks.isNotEmpty()) {
-                        val inset = 10.dp.toPx()
-                        val width = size.width - 2 * inset
-                        val h = 10.dp.toPx()
-                        for (m in sponsorMarks) {
-                            val a = ((m.startMs - start).toFloat() / duration).coerceIn(0f, 1f)
-                            val b = ((m.endMs - start).toFloat() / duration).coerceIn(0f, 1f)
-                            if (b <= a) continue
-                            drawRect(
-                                accent.copy(alpha = 0.35f),
-                                topLeft = Offset(inset + a * width, (size.height - h) / 2),
-                                size = Size((b - a) * width, h),
-                            )
-                        }
-                    }
-                },
+                marks = sponsorMarks.map { part(it.startMs) to part(it.endMs) },
+                ticks = chapters.map { part(it.startMs) },
+                modifier = Modifier.weight(1f),
             )
             Text(
                 formatTime(duration), color = Lux.text, fontSize = 18.sp,
@@ -523,3 +538,33 @@ private fun NavHostController.upTo(track: Track, album: Boolean) {
     if (album) navigate(Routes.album(track.albumKey))
 }
 
+/** An item's chapters, the one playing marked; tapping one goes to its start. */
+@Composable
+private fun ChapterList(chapters: List<SponsorFinder.Chapter>, atMs: Long, close: () -> Unit, go: (Long) -> Unit) {
+    val playing = chapters.indexOfLast { it.startMs <= atMs }.coerceAtLeast(0)
+    val list = rememberLazyListState(initialFirstVisibleItemIndex = (playing - 2).coerceAtLeast(0))
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text("Chapters") },
+        text = {
+            LazyColumn(state = list, modifier = Modifier.heightIn(max = 420.dp)) {
+                itemsIndexed(chapters) { i, c ->
+                    val now = i == playing
+                    Row(
+                        Modifier.fillMaxWidth().clickable { go(c.startMs) }.padding(vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("${i + 1}", color = if (now) Lux.accent else Lux.dim, fontSize = 14.sp, modifier = Modifier.width(36.dp))
+                        Text(
+                            c.title.ifBlank { "Chapter ${i + 1}" }, color = if (now) Lux.accent else Lux.text, fontSize = 16.sp,
+                            fontWeight = if (now) FontWeight.Bold else FontWeight.Normal,
+                            maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+                        )
+                        Text(formatTime(c.startMs), color = Lux.dim, fontSize = 13.sp, modifier = Modifier.padding(start = 8.dp))
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = close) { Text("Close") } },
+    )
+}

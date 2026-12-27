@@ -50,8 +50,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -698,18 +696,15 @@ private fun RemotePlaying() {
                 Text(listOf(now.artist, now.album).filter { it.isNotBlank() }.joinToString(" — "), color = Lux.dim, fontSize = 15.sp,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val duration = s.duration.coerceAtLeast(1)
-                Slider(
-                    value = dragging ?: (position.toFloat() / duration).coerceIn(0f, 1f),
-                    onValueChange = { dragging = it },
-                    onValueChangeFinished = {
-                        dragging?.let { TvRemote.seekTo((it * duration).toLong()); position = (it * duration).toLong() }
-                        dragging = null
-                    },
-                    colors = SliderDefaults.colors(thumbColor = Lux.accent, activeTrackColor = Lux.accent, inactiveTrackColor = Lux.track),
+                ScrubBar(
+                    fraction = (position.toFloat() / duration).coerceIn(0f, 1f),
+                    fine = isLongForm(null, s.duration),
+                    onScrub = { dragging = it },
+                    onSeek = { TvRemote.seekTo((it * duration).toLong()); position = (it * duration).toLong() },
                     modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                 )
                 Row(Modifier.fillMaxWidth()) {
-                    Text(formatTime(position), color = Lux.dim, fontSize = 12.sp)
+                    Text(formatTime(dragging?.let { (it * duration).toLong() } ?: position), color = Lux.dim, fontSize = 12.sp)
                     Spacer(Modifier.weight(1f))
                     Text(formatTime(s.duration), color = Lux.dim, fontSize = 12.sp)
                 }

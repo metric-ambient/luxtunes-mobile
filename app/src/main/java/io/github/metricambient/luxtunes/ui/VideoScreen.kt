@@ -21,8 +21,6 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableFloatStateOf
@@ -166,19 +164,17 @@ fun VideoScreen(nav: NavHostController) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         val shown = if (dragging) (dragValue * duration).toLong() else position
                         Text(formatTime(shown), color = Color.White, fontSize = 14.sp, modifier = Modifier.width(64.dp))
-                        Slider(
-                            value = if (dragging) dragValue else if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f,
-                            onValueChange = { dragging = true; dragValue = it; touched++ },
-                            onValueChangeFinished = {
-                                app.player.seekTo((dragValue * duration).toLong())
-                                position = (dragValue * duration).toLong()
-                                dragging = false
+                        ScrubBar(
+                            fraction = if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f,
+                            fine = isLongForm(current, duration),
+                            onScrub = { f -> dragging = f != null; if (f != null) dragValue = f; touched++ },
+                            onSeek = { f ->
+                                app.player.seekTo((f * duration).toLong())
+                                position = (f * duration).toLong()
                                 touched++
                             },
-                            colors = SliderDefaults.colors(
-                                thumbColor = Lux.accent, activeTrackColor = Lux.accent,
-                                inactiveTrackColor = Color.White.copy(alpha = 0.35f),
-                            ),
+                            inactive = Color.White.copy(alpha = 0.35f),
+                            labelColor = Color.White,
                             modifier = Modifier.weight(1f),
                         )
                         Text(
