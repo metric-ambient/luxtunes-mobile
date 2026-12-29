@@ -735,7 +735,7 @@ class PlaybackService : MediaLibraryService() {
 
     private val sound = object : Player.Listener {
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-            if (!startingFade) endCrossfade()          // the listener skipped or chose another song
+            if (!startingFade) endCrossfade("another song was chosen")          // the listener skipped or chose another song
             if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) processor.songChanged()
             applySound()
         }
@@ -751,11 +751,11 @@ class PlaybackService : MediaLibraryService() {
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
-            if (isPlaying) handler.post(crossfadeWatch) else if (!exo.playWhenReady) endCrossfade()
+            if (isPlaying) handler.post(crossfadeWatch) else if (!exo.playWhenReady) endCrossfade("paused")
         }
 
         override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
-            if (reason == Player.DISCONTINUITY_REASON_SEEK && !startingFade) endCrossfade()
+            if (reason == Player.DISCONTINUITY_REASON_SEEK && !startingFade) endCrossfade("a seek")
         }
     }
 
@@ -769,6 +769,7 @@ class PlaybackService : MediaLibraryService() {
     private var fadeLength = 0L
     private var tailVolume = 1f
     private var startingFade = false
+    private var gaplessNoted: String? = null
 
     private val crossfadeWatch = object : Runnable {
         override fun run() {
@@ -788,11 +789,17 @@ class PlaybackService : MediaLibraryService() {
         val now = exo.currentMediaItem ?: return
         val next = exo.getMediaItemAt(exo.nextMediaItemIndex)
         if (trackOf(now)?.isVideo == true || trackOf(next)?.isVideo == true) return
-        // Two songs of the same gapless album (a live album, a continuous mix): no fade, straight on.
-        if (gaplessPair(trackOf(now), trackOf(next))) return
         val left = ((duration - exo.currentPosition) / exo.playbackParameters.speed).toLong()
         val wanted = s.crossfadeSeconds * 1000L
         if (left > wanted || left < 400) return
+        // Two songs of the same gapless album (a live album, a continuous mix): no fade, straight on.
+        if (gaplessPair(trackOf(now), trackOf(next))) {
+            if (gaplessNoted != now.mediaId) {
+                gaplessNoted = now.mediaId
+                AppLog.i("Playback", "no crossfade: both songs are part of the same gapless album")
+            }
+            return
+        }
         startCrossfade(now, min(wanted, left))
     }
 
@@ -822,9 +829,15 @@ class PlaybackService : MediaLibraryService() {
         t.setMediaItem(item, exo.currentPosition)
         t.playbackParameters = exo.playbackParameters
         t.volume = tailVolume
+        t.addListener(object : Player.Listener {
+            override fun onPlayerError(error: PlaybackException) {
+                AppLog.w("Playback", "crossfade: the outgoing song could not go on playing: ${error.errorCodeName}", error)
+            }
+        })
         t.prepare()
         t.play()
         tail = t
+        AppLog.i("Playback", "crossfade: ${length} ms (${trackOf(item)?.mediaKind ?: "unknown"})")
         repository.recordPlay(item.mediaId)        // it played to its fade
         fadeStart = SystemClock.uptimeMillis()
         fadeLength = length.coerceAtLeast(1)
@@ -844,16 +857,18 @@ class PlaybackService : MediaLibraryService() {
             val p = ((SystemClock.uptimeMillis() - fadeStart).toFloat() / fadeLength).coerceIn(0f, 1f)
             exo.volume = volumeFor(trackOf(exo.currentMediaItem)) * p
             tail?.volume = tailVolume * (1f - p)
-            if (p >= 1f) endCrossfade() else handler.postDelayed(this, 40)
+            if (p >= 1f) endCrossfade("done") else handler.postDelayed(this, 40)
         }
     }
 
-    /** Stop any crossfade: the outgoing song stops, the new one plays at its own volume. */
-    private fun endCrossfade() {
+    /** Stop any crossfade: the outgoing song stops, the new one plays at its own volume. `why` goes to the app log. */
+    private fun endCrossfade(why: String = "") {
         handler.removeCallbacks(fadeTick)
         tail?.release()
         tail = null
         if (fadeStart != 0L) {
+            val after = SystemClock.uptimeMillis() - fadeStart
+            if (after < fadeLength) AppLog.i("Playback", "crossfade ended after $after of $fadeLength ms: ${why.ifEmpty { "stopped" }}")
             fadeStart = 0L
             exo.volume = volumeFor(trackOf(exo.currentMediaItem))
         }
